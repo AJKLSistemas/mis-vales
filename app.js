@@ -134,10 +134,10 @@ async function importar(archivos, formato) {
   for (const a of archivos) {
     try {
       const e = await leerEstado(a);
-      if (formato && (e.formato === 'mere-recibos' ? 'mere' : e.formato) !== formato) { aviso(`«${a.name}» es de ${e.empresa}, no de ${EMPRESAS[formato]}. No se cargó: usa el botón «Cargar ${e.empresa}».`); continue; }
-      if (e.formato === 'mere-recibos') { await unirRecibosMere(e); continue; }
+      if (formato && e.formato.replace('-recibos', '') !== formato) { aviso(`«${a.name}» es de ${e.empresa}, no de ${EMPRESAS[formato]}. No se cargó: usa el botón «Cargar ${e.empresa}».`); continue; }
+      if (e.formato.endsWith('-recibos')) { await unirRecibos(e); continue; }
       const previo = estado.lista.find((x) => x.id === e.id);
-      if (previo) for (const o of e.operaciones) { const v = previo.operaciones.find((x) => x.vale === o.vale); if (v?.recibo) o.recibo = v.recibo; }
+      if (previo) for (const o of e.operaciones) { const v = previo.operaciones.find((x) => x.vale === o.vale); if (v?.recibo) o.recibo = v.recibo; if (v?.identificador) o.identificador = v.identificador; }
       if (previo && !confirm(`Ya tienes ${e.empresa} del ${fecha(e.fechaCorte)}. ¿Reemplazarlo con «${a.name}»?`)) continue;
       await guardar(e);
       ultimo = e.id;
@@ -150,19 +150,25 @@ async function importar(archivos, formato) {
   if (ultimo) { await recargar(ultimo); if (ultimosPorEmpresa().length > 1) await recargar('global'); }
 }
 
-// Los recibos de Mere completan dirección, teléfono y saldos de los vales ya cargados.
-async function unirRecibosMere(r) {
+// Los PDF de recibos completan los vales ya cargados: Mere (dirección, teléfono, saldos) y Línea revolvente (Identificador).
+async function unirRecibos(r) {
+  const mere = r.formato === 'mere-recibos';
   let n = 0;
-  for (const x of estado.lista.filter((e) => e.formato === 'mere')) {
+  for (const x of estado.lista.filter((e) => e.formato === (mere ? 'mere' : 'revolvente'))) {
     let cambio = false;
     for (const o of x.operaciones) {
-      const rec = r.recibos.find((y) => y.vale === o.vale && y.quincena === o.quincena);
-      if (rec) { o.recibo = rec; cambio = true; n++; }
+      if (mere) {
+        const rec = r.recibos.find((y) => y.vale === o.vale && y.quincena === o.quincena);
+        if (rec) { o.recibo = rec; cambio = true; n++; }
+      } else {
+        const rec = r.recibos.find((y) => y.referencia === o.vale);
+        if (rec) { o.identificador = rec.identificador; cambio = true; n++; }
+      }
     }
     if (cambio) await guardar(x);
   }
-  if (n) aviso(`Recibos de Mere Boutique: completé ${plural(n, 'vale', 'vales')} con dirección, teléfono y saldos del recibo.`, 'ok');
-  else aviso(`«${r.archivo}»: no encontré esos vales. Carga primero la relación de Mere Boutique de esa quincena.`);
+  if (n) aviso(`Recibos de ${r.empresa}: completé ${plural(n, 'vale', 'vales')} ${mere ? 'con dirección, teléfono y saldos del recibo' : 'con su Identificador'}.`, 'ok');
+  else aviso(`«${r.archivo}»: no encontré esos vales. Carga primero la relación de ${r.empresa} de esa quincena.`);
   await recargar();
 }
 

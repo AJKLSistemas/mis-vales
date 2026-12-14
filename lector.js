@@ -54,8 +54,7 @@ export async function leerEstado(archivo) {
   if (/MERE BOUTIQUE/i.test(texto) && /RECIBO DE ABONO/i.test(texto)) return leerRecibosMere(lineas, archivo.name);
 
   const cuenta = busca(/No\. DV:\s*(\d+)/);
-  if (!cuenta && /Detalle de pago/.test(texto) && /Comisionist/.test(texto))
-    throw new Error(`«${archivo.name}» es un PDF de recibos: no hace falta importarlo. Importa la relación y la app hace los recibos (pestaña Clientes → Imprimir recibos).`);
+  if (!cuenta && /Detalle de pago/.test(texto) && /Comisionist/.test(texto)) return leerRecibosRevolvente(texto, archivo.name);
   if (!cuenta) throw new Error(`«${archivo.name}» no parece un estado de cuenta de vales: no encontré el «No. DV».`);
   const iDV = lineas.findIndex((l) => /No\. DV:/.test(l.crudo));
   const titular = lineas[iDV + 1]?.crudo.split(' | ')[0] || '';
@@ -213,6 +212,14 @@ function leerRevolvente(lineas, texto, nombre) {
   };
   return { id: `LR_${cuenta}_${fechaCorte}`, formato: 'revolvente', empresa: 'Línea revolvente', cuenta, titular, fechaCorte,
     fechaCorteTxt: inicio, archivo: nombre, importado: new Date().toISOString(), resumen, programacion, operaciones, avisos };
+}
+
+// PDF de recibos de la línea revolvente: solo aporta el «Identificador» de cada referencia.
+function leerRecibosRevolvente(texto, nombre) {
+  const ids = [...texto.matchAll(/Identificador:\s*\|\s*(\d+)/g)].map((m) => m[1]);
+  const refs = [...texto.matchAll(/Referencia:\s*\|\s*(\d+)/g)].map((m) => m[1]);
+  if (!ids.length || ids.length !== refs.length) throw new Error(`«${nombre}»: no pude emparejar identificadores (${ids.length}) con referencias (${refs.length}).`);
+  return { formato: 'revolvente-recibos', empresa: 'Línea revolvente', archivo: nombre, recibos: refs.map((r, i) => ({ referencia: r, identificador: ids[i] })) };
 }
 
 // ---------- Tercera empresa: MERE BOUTIQUE «Relación de cobranza» ----------
