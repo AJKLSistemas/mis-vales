@@ -24,6 +24,7 @@ Dirección: https://ajklsistemas.github.io/mis-vales/ · Repositorio: AJKLSistem
 - Probado en el navegador en tamaño celular.
 
 ## Pendiente
+- Safari (iPhone, al abrir desde WhatsApp) muestra «Alerta de sitio engañoso». La usuaria ya pidió la revisión a Google el 2026-12-14; mientras, se entra con «Mostrar detalles → visitar» (funciona). Si sigue después de ~2026-12-21: registrar en Google Search Console y pedir revisión.
 - Probar en el iPhone: agregar a pantalla de inicio, importar desde Archivos/WhatsApp, imprimir, respaldo.
 - Modo sin internet (service worker) sin comprobar: el navegador de pruebas no lo registra.
 - Los recibos (págs. 4+) no se leen; traen la fecha de vencimiento por vale, por si hace falta.
