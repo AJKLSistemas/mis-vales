@@ -23,7 +23,15 @@ Dirección: https://ajklsistemas.github.io/mis-vales/ · Repositorio: AJKLSistem
 - La base pasa a versión 3; si otra ventana tiene la versión vieja abierta, se cierra sola o avisa.
 - Probado en el navegador en tamaño celular.
 
+## Hecho (2026-12-14): tercera empresa y recibos en PDF
+- Mere Boutique (formato `mere`): lee la «Relación de cobranza» (renglones partidos en 3 líneas). El mismo botón acepta su PDF de recibos y completa dirección, teléfono y saldos del recibo (`o.recibo`, por vale y número de pago).
+- Valetodo: de sus recibos (págs. 4+) se toma la nota de venta y el vencimiento de cada vale.
+- Un solo botón «Cargar PDF ▾» con menú por empresa.
+- Recibos: el iPhone no imprime desde una app de pantalla de inicio, así que ahora se genera un PDF (jsPDF 2.5.2 en `lib/`, código en `recibos.js`) con el formato de cada empresa y se abre el menú de compartir (imprimir/WhatsApp); en computadora se abre en otra pestaña. Lleva la marca PAGADO/ABONÓ y la observación.
+- Probado en el navegador con los 5 PDF.
+
 ## Pendiente
+- Recibo de Línea revolvente sin «Identificador» (no viene en la relación; está en su PDF de recibos, se podría leer igual que el de Mere).
 - Safari (iPhone, al abrir desde WhatsApp) muestra «Alerta de sitio engañoso». Ya se pidió la revisión a Google el 2026-12-14; mientras, se entra con «Mostrar detalles → visitar» (funciona). Si sigue después de ~2026-12-21: registrar en Google Search Console y pedir revisión.
 - Probar en el iPhone: agregar a pantalla de inicio, importar desde Archivos/WhatsApp, imprimir, respaldo.
 - Modo sin internet (service worker) sin comprobar: el navegador de pruebas no lo registra.

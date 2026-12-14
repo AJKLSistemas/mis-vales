@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icono-180.png">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
-<link rel="stylesheet" href="estilo.css?v=6">
+<link rel="stylesheet" href="estilo.css?v=7">
 </head>
 <body>
 <div class="arriba">
@@ -22,11 +22,15 @@
     <button class="boton" id="btnMenu" aria-label="Más opciones">⋯</button>
   </div>
   <div class="acciones">
-    <label class="boton primario cargar"><small>Cargar</small>Valetodo<input class="archivo" data-formato="vales" type="file" accept="application/pdf,.pdf" multiple hidden></label>
-    <label class="boton primario cargar"><small>Cargar</small>Línea revolvente<input class="archivo" data-formato="revolvente" type="file" accept="application/pdf,.pdf" multiple hidden></label>
+    <button class="boton primario" id="btnCargar">Cargar PDF ▾</button>
     <button class="boton" id="btnImprimir">Imprimir</button>
   </div>
 </header>
+<div id="menuCargar" class="menu menu-cargar" hidden>
+  <label>Valetodo<small>Estado de cuenta (relación)</small><input class="archivo" data-formato="vales" type="file" accept="application/pdf,.pdf" multiple hidden></label>
+  <label>Línea revolvente<small>Relación de cobro</small><input class="archivo" data-formato="revolvente" type="file" accept="application/pdf,.pdf" multiple hidden></label>
+  <label>Mere Boutique<small>Relación de cobranza o sus recibos</small><input class="archivo" data-formato="mere" type="file" accept="application/pdf,.pdf" multiple hidden></label>
+</div>
 <div id="menu" class="menu" hidden>
   <button data-accion="respaldo">Guardar respaldo (archivo)</button>
   <label>Recuperar respaldo<input id="archivoRespaldo" type="file" accept=".json,application/json" hidden></label>
@@ -48,6 +52,7 @@
 <div id="ficha" class="ficha" hidden></div>
 <div id="impresion"></div>
 
+<script src="lib/jspdf.umd.min.js" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

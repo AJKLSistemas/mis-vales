@@ -10,6 +10,7 @@
 .barra .boton{background:#ffffff1a;color:#fff;border-color:#ffffff55}.barra .boton.primario{background:#fff;color:var(--azul);font-weight:600}
 .menu{position:fixed;right:10px;top:calc(100px + env(safe-area-inset-top));z-index:9;background:#fff;border:1px solid var(--borde);border-radius:10px;box-shadow:0 6px 24px #0002;display:flex;flex-direction:column;min-width:240px;overflow:hidden}
 .menu[hidden]{display:none}
+.menu-cargar{right:auto;left:10px}.menu label small{display:block;font-size:12px;color:var(--gris);margin-top:2px}
 .menu button,.menu label{all:unset;padding:13px 16px;cursor:pointer;border-bottom:1px solid var(--borde);font-size:15px}.menu .peligro{color:var(--rojo)}
 .pestanas{display:flex;background:#fff;border-bottom:1px solid var(--borde);overflow-x:auto}
 .pestanas button{flex:1;border:0;background:none;padding:12px 10px;font-size:15px;color:var(--gris);border-bottom:3px solid transparent;cursor:pointer}

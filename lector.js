@@ -50,6 +50,8 @@ export async function leerEstado(archivo) {
   const texto = lineas.map((l) => l.crudo).join('\n');
   const busca = (re) => { const m = texto.match(re); return m ? m[1].trim() : ''; };
   if (/RELACI[ÓO]N DE COBRO DE L[ÍI]NEA REVOLVENTE/i.test(texto)) return leerRevolvente(lineas, texto, archivo.name);
+  if (/MERE BOUTIQUE/i.test(texto) && /Relaci[óo]n de cobranza/i.test(texto)) return leerMere(lineas, texto, archivo.name);
+  if (/MERE BOUTIQUE/i.test(texto) && /RECIBO DE ABONO/i.test(texto)) return leerRecibosMere(lineas, archivo.name);
 
   const cuenta = busca(/No\. DV:\s*(\d+)/);
   if (!cuenta && /Detalle de pago/.test(texto) && /Comisionist/.test(texto))
@@ -121,6 +123,15 @@ export async function leerEstado(archivo) {
     }
   }
   if (!operaciones.length) throw new Error(`«${archivo.name}»: encontré la cuenta pero ninguna operación de clientes.`);
+  // Recibos que trae el mismo PDF (págs. 4+): nota de venta y vencimiento de cada vale, en el mismo orden.
+  const notas = [...texto.matchAll(/Nota de Venta:\s*([^|\n]+)/g)].map((m) => m[1].trim());
+  const numVale = [...texto.matchAll(/Num\. de Vale:\s*(\d+)/g)].map((m) => m[1]);
+  const vences = [...texto.matchAll(/Vencido \(\$([\d,.]+)\) Vence:\s*(\d\d\/\d\d\/\d{4})/g)];
+  const soloDig = (v) => String(v).replace(/\D/g, '').replace(/^0+/, '');
+  numVale.forEach((v, i) => {
+    const o = operaciones.find((x) => soloDig(x.vale) === soloDig(v));
+    if (o) { o.notaVenta = notas[i] || ''; if (vences[i]) o.fechaLimite = dmaISO(vences[i][2]); }
+  });
 
   // Comprobación: cada sección debe traer tantas operaciones como dice su renglón de TOTALES.
   const avisos = [];
@@ -202,4 +213,83 @@ function leerRevolvente(lineas, texto, nombre) {
   };
   return { id: `LR_${cuenta}_${fechaCorte}`, formato: 'revolvente', empresa: 'Línea revolvente', cuenta, titular, fechaCorte,
     fechaCorteTxt: inicio, archivo: nombre, importado: new Date().toISOString(), resumen, programacion, operaciones, avisos };
+}
+
+// ---------- Tercera empresa: MERE BOUTIQUE «Relación de cobranza» ----------
+function leerMere(lineas, texto, nombre) {
+  const kv = (re) => num((texto.match(re) || [])[1]);
+  const per = texto.match(/del \w+, (\d{1,2} de \w+ de \d{4}) al \w+, (\d{1,2} de \w+ de \d{4})/i);
+  const inicio = per ? largaISO(per[1]) : '', fin = per ? largaISO(per[2]) : '';
+  if (!inicio) throw new Error(`«${nombre}»: no pude leer el periodo de la relación de Mere Boutique.`);
+  const dist = texto.match(/Distribuidor\/a:\s*\|\s*(\d+)\s*\|\s*([^|\n]+)/);
+  if (!dist) throw new Error(`«${nombre}»: no encontré el número de distribuidor.`);
+  const rel = texto.match(/REL (\d+) (\d\d\/\d\d\/\d{4})/);
+
+  const operaciones = [];
+  let fila = null;
+  const cierra = () => { if (fila) operaciones.push(fila); fila = null; };
+  for (const l of lineas) {
+    const p = l.crudo.split(' | ');
+    if (p.length >= 14 && /^\d+$/.test(p[0]) && /^\d{6,}$/.test(p[1]) && /^\d\d\/\d\d\/\d{3}$/.test(p[2])) {
+      cierra();
+      fila = { tipo: 'Mere Boutique', no: +p[0], vale: p[1], _fecha: p[2], fechaLimite: dmaISO(p[3]), cliente: p[4], tienda: p[5],
+        montoAut: num(p[6]), importe: num(p[7]), total: num(p[8]), pagoProgramado: num(p[9]), pagoQuincenal: num(p[9]), blindaje: num(p[10]),
+        deposito: num(p[11]), saldo: num(p[12]), saldoDespues: num(p[13]), vencido: 0, quincena: 0, de: 0, _l2: false };
+      continue;
+    }
+    if (!fila) continue;
+    if (!fila._l2 && /^\d+$/.test(p[0]) && /^\d$/.test(p[1] || '')) {
+      fila.vale += p[0]; fila._fecha += p[1]; if (p[2]) fila.cliente += ' ' + p[2]; fila._l2 = true; continue;
+    }
+    const q = l.plano.match(/^\[(\d+)\/(\d+)\]$/);
+    if (q) { fila.quincena = +q[1]; fila.de = +q[2]; fila.fecha = dmaISO(fila._fecha); delete fila._fecha; delete fila._l2; cierra(); }
+  }
+  cierra();
+  if (!operaciones.length) throw new Error(`«${nombre}»: encontré la relación pero ningún vale.`);
+  const avisos = [];
+  for (const o of operaciones) if (!o.de) avisos.push(`Vale ${o.vale}: no pude leer en qué pago va.`);
+  const tot = lineas.map((l) => l.plano.match(/^\$[\d,.]+ \$[\d,.]+ \$[\d,.]+ \$([\d,.]+) /)).find(Boolean);
+  const suma = Math.round(operaciones.reduce((s, o) => s + o.pagoProgramado, 0) * 100) / 100;
+  if (tot && Math.abs(num(tot[1]) - suma) > 0.5) avisos.push(`La suma de parcialidades (${suma}) no cuadra con el total del PDF (${num(tot[1])}). Revisa este estado.`);
+  const totalPagar = kv(/Referencia:\s*\S+\s*Por\s*\$([\d,.]+)/);
+  const resumen = {
+    categoria: '', relacion: rel ? rel[1] : '', fechaRelacion: rel ? dmaISO(rel[2]) : '',
+    totalPagar, diaPago: fecha2(fin), bonificacion: Math.round((suma - (totalPagar - kv(/C\.C\.D\.E\.C\.F\.\s*\|\s*\$([\d,.]+)/))) * 100) / 100,
+    totalCobrar: suma, lineaEfectivo: kv(/Limite Cred\.\s*\$([\d,.]+)/), saldoCorte: kv(/Saldo Real\s*\|\s*\$([\d,.]+)/),
+    porVencer: kv(/Saldo por vencer\s*\|\s*\$([\d,.]+)/), saldoRelacion: kv(/Saldo Relacion\s*\|\s*\$([\d,.]+)/),
+    dispEfectivo: kv(/Disponible\s*\|\s*\$([\d,.]+)/), promocion: kv(/Saldo Promocion\s*\|\s*\$([\d,.]+)/),
+    ccdecf: kv(/C\.C\.D\.E\.C\.F\.\s*\|\s*\$([\d,.]+)/), blindaje: kv(/Blindaje\s*\|\s*\$([\d,.]+)/),
+    saldoVencido: 0, venceClientes: fin, periodo: `${per[1]} al ${per[2]}`,
+  };
+  return { id: `MB_${dist[1]}_${inicio}`, formato: 'mere', empresa: 'Mere Boutique', cuenta: dist[1], titular: dist[2].trim(),
+    fechaCorte: inicio, fechaCorteTxt: per[1], archivo: nombre, importado: new Date().toISOString(), resumen, programacion: [], operaciones, avisos };
+}
+const fecha2 = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+
+// PDF de recibos de Mere: trae dirección, teléfono y los saldos tal como salen en su recibo.
+function leerRecibosMere(lineas, nombre) {
+  const bloques = [];
+  for (const l of lineas) {
+    if (/^RECIBO DE ABONO$/.test(l.plano)) bloques.push([]);
+    else if (bloques.length) bloques[bloques.length - 1].push(l);
+  }
+  const recibos = bloques.map((b) => {
+    const vale = b.map((l) => l.plano.match(/^(\d{10,}) - (\d+)\/(\d+)$/)).find(Boolean);
+    const linea = (re) => b.find((l) => re.test(l.plano));
+    const piezas = (re) => (linea(re)?.crudo || '').split(' | ');
+    const iCli = b.findIndex((l) => /^Nombre del cliente/.test(l.plano));
+    const iSal = b.findIndex((l) => /^Saldo Anterior/.test(l.plano));
+    const txt = b.slice(iCli, iSal).flatMap((l) => l.crudo.split(' | ')).filter((x) => x !== 'Número de cuenta' && !/^\d{1,5}$/.test(x)).join(' ').replace(/\s+/g, ' ');
+    const entre = (a, z) => { const m = txt.match(new RegExp(`${a}\\s*(.*?)\\s*(?:${z}|$)`)); return m ? m[1].trim() : ''; };
+    const pm = piezas(/^Pago Mínimo/);
+    return vale && {
+      vale: vale[1], quincena: +vale[2], de: +vale[3],
+      cliente: entre('Nombre del cliente', 'Dirección'), direccion: entre('Dirección', 'Teléfono'),
+      telefono: entre('Teléfono', '$').replace(/[\s,X]+$/g, '').replace(/,\s*$/, ''),
+      saldoAnterior: num(piezas(/^Saldo Anterior/)[1]), pagoMinimo: num(pm[1]), nuevoSaldo: num(piezas(/^Nuevo Saldo/)[1]),
+      fechaCompra: pm[4] || '',
+    };
+  }).filter(Boolean);
+  if (!recibos.length) throw new Error(`«${nombre}»: no encontré recibos de abono.`);
+  return { formato: 'mere-recibos', empresa: 'Mere Boutique', archivo: nombre, recibos };
 }

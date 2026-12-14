@@ -1,4 +1,5 @@
 import { leerEstado } from './lector.js';
+import { recibosPDF, entregarPDF } from './recibos.js';
 
 // ---------- Guardado en el teléfono (IndexedDB) ----------
 const bd = new Promise((ok, mal) => {
@@ -32,7 +33,7 @@ const guardarPago = (p) => tx('pagos', 'readwrite', (s) => s.put(p));
 const borrarPago = (id) => tx('pagos', 'readwrite', (s) => s.delete(id));
 navigator.storage?.persist?.();
 
-const EMPRESAS = { vales: 'Valetodo', revolvente: 'Línea revolvente' };
+const EMPRESAS = { vales: 'Valetodo', revolvente: 'Línea revolvente', mere: 'Mere Boutique' };
 
 // ---------- Utilidades ----------
 const $ = (s) => document.querySelector(s);
@@ -99,7 +100,7 @@ const idPago = (e, o) => `${e.id}|${o.tipo}|${o.vale}`;
 const operacionesVista = () => estadosVista().flatMap((e) => e.operaciones.map((o) => {
   const pid = idPago(e, o), p = estado.pagos.get(pid);
   const cobrado = p ? p.monto : 0;
-  return { ...o, empresa: e.empresa, corte: e.fechaCorte, venceEmpresa: e.resumen.venceClientes, clave: claveCliente(o.cliente),
+  return { ...o, empresa: e.empresa, formato: e.formato, cuenta: e.cuenta, titular: e.titular, diaPagoEmp: e.resumen.diaPago, corte: e.fechaCorte, venceEmpresa: e.resumen.venceClientes, clave: claveCliente(o.cliente),
     pid, cobrado, nota: p?.nota || '', pagado: cobrado >= o.pagoProgramado - 0.5, falta: Math.max(0, o.pagoProgramado - cobrado) };
 }));
 const estadoPago = (cobrado, total) => (cobrado >= total - 0.5 && total > 0 ? 'pagado' : cobrado > 0 ? 'parcial' : '');
@@ -133,8 +134,11 @@ async function importar(archivos, formato) {
   for (const a of archivos) {
     try {
       const e = await leerEstado(a);
-      if (formato && e.formato !== formato) { aviso(`«${a.name}» es de ${e.empresa}, no de ${EMPRESAS[formato]}. No se cargó: usa el botón «Cargar ${e.empresa}».`); continue; }
-      if (estado.lista.some((x) => x.id === e.id) && !confirm(`Ya tienes ${e.empresa} del ${fecha(e.fechaCorte)}. ¿Reemplazarlo con «${a.name}»?`)) continue;
+      if (formato && (e.formato === 'mere-recibos' ? 'mere' : e.formato) !== formato) { aviso(`«${a.name}» es de ${e.empresa}, no de ${EMPRESAS[formato]}. No se cargó: usa el botón «Cargar ${e.empresa}».`); continue; }
+      if (e.formato === 'mere-recibos') { await unirRecibosMere(e); continue; }
+      const previo = estado.lista.find((x) => x.id === e.id);
+      if (previo) for (const o of e.operaciones) { const v = previo.operaciones.find((x) => x.vale === o.vale); if (v?.recibo) o.recibo = v.recibo; }
+      if (previo && !confirm(`Ya tienes ${e.empresa} del ${fecha(e.fechaCorte)}. ¿Reemplazarlo con «${a.name}»?`)) continue;
       await guardar(e);
       ultimo = e.id;
       aviso(`Importado: ${e.empresa}, corte del ${fecha(e.fechaCorte)}, ${plural(e.operaciones.length, 'operación', 'operaciones')}.`, 'ok');
@@ -144,6 +148,22 @@ async function importar(archivos, formato) {
     }
   }
   if (ultimo) { await recargar(ultimo); if (ultimosPorEmpresa().length > 1) await recargar('global'); }
+}
+
+// Los recibos de Mere completan dirección, teléfono y saldos de los vales ya cargados.
+async function unirRecibosMere(r) {
+  let n = 0;
+  for (const x of estado.lista.filter((e) => e.formato === 'mere')) {
+    let cambio = false;
+    for (const o of x.operaciones) {
+      const rec = r.recibos.find((y) => y.vale === o.vale && y.quincena === o.quincena);
+      if (rec) { o.recibo = rec; cambio = true; n++; }
+    }
+    if (cambio) await guardar(x);
+  }
+  if (n) aviso(`Recibos de Mere Boutique: completé ${plural(n, 'vale', 'vales')} con dirección, teléfono y saldos del recibo.`, 'ok');
+  else aviso(`«${r.archivo}»: no encontré esos vales. Carga primero la relación de Mere Boutique de esa quincena.`);
+  await recargar();
 }
 
 // ---------- Datos derivados ----------
@@ -186,7 +206,7 @@ function pintar() {
   document.querySelectorAll('#pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.vista === estado.vista));
   const c = $('#contenido');
   if (!estado.lista.length && estado.vista !== 'historial') {
-    c.innerHTML = '<div class="vacio"><h2>Aún no hay estados de cuenta</h2><p>Pulsa <b>Cargar Valetodo</b> o <b>Cargar Línea revolvente</b>, según la empresa del PDF. Se queda guardado en este teléfono.</p></div>';
+    c.innerHTML = '<div class="vacio"><h2>Aún no hay estados de cuenta</h2><p>Pulsa <b>Cargar PDF</b> y elige la empresa del estado de cuenta o relación. Se queda guardado en este teléfono.</p></div>';
     return;
   }
   ({ resumen: vistaResumen, clientes: vistaClientes, vales: vistaVales, historial: vistaHistorial })[estado.vista](c);
@@ -232,7 +252,24 @@ function resumenEmpresa(e) {
   const cli = clientesDe(operacionesVista());
   const terminan = e.operaciones.filter((o) => o.quincena === o.de).length;
   const cab = `<section class="encabezado"><h1>${esc(e.titular)}</h1>
-    <p>${esc(e.empresa)}${r.sucursal ? ` (${esc(r.sucursal)})` : ''} · Cuenta ${esc(e.cuenta)} · ${esc(r.categoria)} · ${r.periodo ? `Periodo ${esc(r.periodo)}` : `Corte ${esc(e.fechaCorteTxt)}`}</p></section>`;
+    <p>${esc(e.empresa)}${r.sucursal ? ` (${esc(r.sucursal)})` : ''} · Cuenta ${esc(e.cuenta)}${r.categoria ? ` · ${esc(r.categoria)}` : ''} · ${r.periodo ? `Periodo ${esc(r.periodo)}` : `Corte ${esc(e.fechaCorteTxt)}`}</p></section>`;
+  if (e.formato === 'mere') {
+    const conRecibo = e.operaciones.filter((o) => o.recibo).length;
+    return `${cab}
+  <div class="tarjetas">
+    ${tarjeta('Total a pagar', $$(r.totalPagar), 'destacada')}${tarjeta('Vence', esc(r.diaPago))}
+    ${tarjeta('Tu ganancia', $$(r.bonificacion), 'verde')}${tarjeta('Cobras a clientes', $$(r.totalCobrar))}
+    ${tarjeta('Saldo real', $$(r.saldoCorte))}${tarjeta('Saldo por vencer', $$(r.porVencer))}
+    ${tarjeta('Disponible', $$(r.dispEfectivo))}${tarjeta('Límite de crédito', $$(r.lineaEfectivo))}
+    ${tarjeta('Clientes / vales', `${cli.length} / ${e.operaciones.length}`)}${tarjeta('Terminan esta quincena', terminan)}
+  </div>
+  ${cobranza}
+  <h2>Cargos de la relación</h2>
+  ${filasTabla([['Concepto'], ['Importe', 1]], [['Parcialidades de clientes', r.totalCobrar], ['Saldo de la relación (lo que pagas por los vales)', r.totalPagar - r.ccdecf], ['C.C.D.E.C.F.', r.ccdecf], ['Blindaje', r.blindaje], ['Saldo promoción', r.promocion], ['Total a pagar', r.totalPagar]].map(([t, v]) => [t, $$(v)]))}
+  <p class="nota">Relación ${esc(r.relacion)} del ${fecha(r.fechaRelacion)}. «Tu ganancia» = parcialidades − (total − C.C.D.E.C.F.).
+  ${conRecibo ? `Recibos cargados: ${conRecibo} de ${e.operaciones.length}.` : 'Si cargas también el PDF de recibos de Mere, sus recibos salen con dirección, teléfono y los saldos exactos.'}</p>
+  <p class="nota">Archivo: ${esc(e.archivo)}</p>`;
+  }
   if (e.formato === 'revolvente') return `${cab}
   <div class="tarjetas">
     ${tarjeta('Total a depositar', $$(r.totalPagar), 'destacada')}${tarjeta('Día de pago', esc(r.diaPago))}
@@ -315,7 +352,7 @@ function vistaClientes(c) {
   const est = filas.some((f) => f.estimado);
   estado.exportar = { nombre: 'clientes', cab: ['Cliente', 'Empresas', 'Operaciones', 'Saldo', 'Saldo estimado', 'Vencido', 'A cobrar', 'Cobrado', 'Falta', 'Saldo después'], filas: filas.map((f) => [f.cliente, [...f.empresas].join(' + '), f.vales, f.saldo, f.estimado ? 'sí' : 'no', f.vencido, f.pagoProgramado, f.cobrado, f.falta, f.saldoDespues]) };
   estado.recibosVista = filas.map((f) => f.clave);
-  c.innerHTML = `${controles(CAMPOS_CLIENTE, false, `<button class="boton primario" id="btnRecibos">Imprimir recibos (${filas.length})</button>`)}
+  c.innerHTML = `${controles(CAMPOS_CLIENTE, false, `<button class="boton primario" id="btnRecibos">Recibos PDF (${filas.length})</button>`)}
   <p class="cuenta">${plural(filas.length, 'cliente', 'clientes')} · Saldo ${est ? '≈ ' : ''}${$$(suma(filas, 'saldo'))} · A cobrar ${$$(suma(filas, 'pagoProgramado'))} · Cobrado ${$$(suma(filas, 'cobrado'))} · Falta ${$$(suma(filas, 'falta'))}</p>
   <table class="tabla clic"><thead><tr><th>Pagado</th>${th('cliente', 'Cliente')}${th('vales', 'Operaciones', 1)}${th('saldo', 'Saldo', 1)}${th('vencido', 'Vencido', 1)}${th('pagoProgramado', 'A cobrar', 1)}${th('saldoDespues', 'Saldo después', 1)}</tr></thead>
   <tbody>${filas.map((f) => `<tr data-clave="${esc(f.clave)}" class="${f.pagado ? 'hecho' : ''}">${celdaPago(f)}<td data-t="Cliente"><b>${esc(f.cliente)}</b>${chipsEmpresa(f.empresas)}${f.terminan ? ' <span class="chip">termina</span>' : ''}</td><td class="n" data-t="Operaciones">${f.vales}</td><td class="n" data-t="Saldo">${saldoTxt(f.saldo, f.estimado)}</td><td class="n ${f.vencido > 0 ? 'rojo' : ''}" data-t="Vencido">${$$(f.vencido)}</td><td class="n" data-t="A cobrar"><b>${$$(f.pagoProgramado)}</b></td><td class="n" data-t="Saldo después">${saldoTxt(f.saldoDespues, f.estimado)}</td></tr>`).join('')}</tbody>
@@ -388,7 +425,8 @@ function abrirFicha(clave) {
   }).filter(Boolean);
   const f = $('#ficha');
   f.innerHTML = `<div class="hoja">
-    <div class="hoja-cab"><h2>${esc(nombre)}</h2><div><button class="boton primario" id="reciboFicha">Imprimir recibo</button> <button class="boton" id="cerrarFicha">Cerrar</button></div></div>
+    <div class="hoja-cab"><h2>${esc(nombre)}</h2><div><button class="boton primario" id="reciboFicha">Recibos PDF</button> <button class="boton" id="cerrarFicha">Cerrar</button></div></div>
+    ${(() => { const r = ops.find((o) => o.recibo)?.recibo; return r ? `<p class="nota">📍 ${esc(r.direccion)}${r.telefono ? ` · ☎ <a href="tel:${esc(r.telefono.replace(/[^\d+]/g, ''))}">${esc(r.telefono)}</a>` : ''}</p>` : ''; })()}
     <div class="tarjetas">${tarjeta('A cobrar esta quincena', $$(suma(ops, 'pagoProgramado')), 'destacada')}${tarjeta('Ya pagó', $$(suma(ops, 'cobrado')), 'verde')}${tarjeta('Falta', $$(suma(ops, 'falta')), suma(ops, 'falta') > 0 ? 'rojo' : '')}${tarjeta('Saldo total', saldoTxt(suma(ops, 'saldo'), est))}${tarjeta('Saldo después', saldoTxt(suma(ops, 'saldoDespues'), est))}${tarjeta('Vencido', $$(suma(ops, 'vencido')))}</div>
     <button class="boton ${ops.every((o) => o.pagado) ? '' : 'primario'} ancho" id="todoPagado">${ops.every((o) => o.pagado) ? 'Quitar «pagado» de todo el recibo' : `✓ Pagó todo el recibo (${$$(suma(ops, 'pagoProgramado'))})`}</button>
     ${[...porEmpresa].map(([emp, l]) => `<h3>${esc(emp)} · a cobrar ${$$(suma(l, 'pagoProgramado'))} · saldo ${saldoTxt(suma(l, 'saldo'), l.some((o) => o.saldoEstimado))}</h3>
@@ -467,11 +505,12 @@ function recibosHTML(claves) {
   }).join('');
 }
 function imprimirRecibos(claves) {
-  const html = recibosHTML(claves);
-  if (!html) { aviso('No hay recibos que imprimir con este filtro.', 'info'); return; }
-  $('#impresion').innerHTML = html;
-  document.body.classList.add('imprime-recibos');
-  setTimeout(() => window.print(), 100);
+  const ops = operacionesVista().filter((o) => o.tipo !== 'Préstamo personal' && claves.includes(o.clave)).map((o) => ({ ...o, cliente: nombreCliente(o.clave) }));
+  if (!ops.length) { aviso('No hay recibos que generar con este filtro.', 'info'); return; }
+  try {
+    const nombre = claves.length === 1 ? `Recibos ${nombreCliente(claves[0])}.pdf` : `Recibos ${new Date().toISOString().slice(0, 10)}.pdf`;
+    entregarPDF(recibosPDF(ops), nombre).catch((err) => aviso(`No pude abrir el PDF de recibos: ${err.message}`));
+  } catch (err) { aviso(`No pude generar los recibos: ${err.message}`); }
 }
 addEventListener('afterprint', () => { document.body.classList.remove('imprime-recibos'); $('#impresion').innerHTML = ''; });
 
@@ -507,11 +546,13 @@ function exportarCSV() {
 }
 
 // ---------- Eventos ----------
-document.querySelectorAll('input.archivo').forEach((i) => (i.onchange = (ev) => { importar([...ev.target.files], i.dataset.formato); ev.target.value = ''; }));
+document.querySelectorAll('input.archivo').forEach((i) => (i.onchange = (ev) => { $('#menuCargar').hidden = true; importar([...ev.target.files], i.dataset.formato); ev.target.value = ''; }));
 $('#archivoRespaldo').onchange = (ev) => { $('#menu').hidden = true; if (ev.target.files[0]) recuperar(ev.target.files[0]); ev.target.value = ''; };
 $('#selCorte').onchange = (ev) => recargar(ev.target.value);
 $('#btnImprimir').onclick = () => window.print();
-$('#btnMenu').onclick = () => { $('#menu').hidden = !$('#menu').hidden; };
+$('#btnMenu').onclick = () => { $('#menuCargar').hidden = true; $('#menu').hidden = !$('#menu').hidden; };
+$('#btnCargar').onclick = () => { $('#menu').hidden = true; $('#menuCargar').hidden = !$('#menuCargar').hidden; };
+document.addEventListener('click', (ev) => { if (!ev.target.closest('.menu, #btnMenu, #btnCargar')) { $('#menu').hidden = true; $('#menuCargar').hidden = true; } });
 $('#menu').onclick = async (ev) => {
   const acc = ev.target.dataset?.accion;
   if (!acc) return;
