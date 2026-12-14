@@ -9,6 +9,14 @@ Dirección: https://ajklsistemas.github.io/mis-vales/ · Repositorio: AJKLSistem
 - Datos solo en el teléfono (IndexedDB). Probado con un PDF real en tamaño celular: los saldos cuadran con el «Saldo al corte».
 - Publicado en GitHub Pages.
 
+## Hecho (2026-12-14): segunda empresa y recibos
+- Lector de «Relación de cobro de línea revolvente» (empresa «Línea revolvente»). El PDF de recibos no se importa: avisa y la app los genera.
+- Mismo cliente en varias empresas: unión automática (sin acentos y aceptando el nombre cortado a 30 letras) y botones Unir/Separar en la ficha (se guardan en IndexedDB, almacén `ajustes`).
+- Vista «Todas las empresas» (último corte de cada una), con totales globales. Cada empresa tiene su historial.
+- Saldo de la línea revolvente ESTIMADO (pago × pagos que faltan), marcado con ≈.
+- Recibos: Clientes → «Imprimir recibos» (los filtrados, 2 columnas) y «Imprimir recibo» en la ficha.
+- Probado en el navegador con los dos PDF: totales globales, unión de 5 clientes, separar/unir y vista de recibos.
+
 ## Pendiente
 - Probar en el iPhone: agregar a pantalla de inicio, importar desde Archivos/WhatsApp, imprimir, respaldo.
 - Modo sin internet (service worker) sin comprobar: el navegador de pruebas no lo registra.

@@ -49,8 +49,11 @@ export async function leerEstado(archivo) {
   const lineas = await renglones(archivo);
   const texto = lineas.map((l) => l.crudo).join('\n');
   const busca = (re) => { const m = texto.match(re); return m ? m[1].trim() : ''; };
+  if (/RELACI[ÓO]N DE COBRO DE L[ÍI]NEA REVOLVENTE/i.test(texto)) return leerRevolvente(lineas, texto, archivo.name);
 
   const cuenta = busca(/No\. DV:\s*(\d+)/);
+  if (!cuenta && /Detalle de pago/.test(texto) && /Comisionist/.test(texto))
+    throw new Error(`«${archivo.name}» es un PDF de recibos: no hace falta importarlo. Importa la relación y la app hace los recibos (pestaña Clientes → Imprimir recibos).`);
   if (!cuenta) throw new Error(`«${archivo.name}» no parece un estado de cuenta de vales: no encontré el «No. DV».`);
   const iDV = lineas.findIndex((l) => /No\. DV:/.test(l.crudo));
   const titular = lineas[iDV + 1]?.crudo.split(' | ')[0] || '';
@@ -77,6 +80,7 @@ export async function leerEstado(archivo) {
     liberaEfectivo: liberan ? num(liberan[1]) : 0,
     liberaComercios: liberan ? num(liberan[2]) : 0,
     periodo: busca(/Resumen de cuenta\s+([^|\n]+ al [^|\n]+)/),
+    venceClientes: (texto.match(/Vence:\s*(\d\d\/\d\d\/\d{4})/) || [])[1] ? dmaISO(texto.match(/Vence:\s*(\d\d\/\d\d\/\d{4})/)[1]) : '',
   };
   // Resumen de la cuenta: saldo anterior - pagos + ventas = saldo al corte
   const iRes = lineas.findIndex((l) => /^Saldo Anterior \| Pagos/.test(l.crudo));
@@ -125,6 +129,77 @@ export async function leerEstado(archivo) {
     if (n !== tot.operaciones) avisos.push(`${sec}: el PDF dice ${tot.operaciones} operaciones y leí ${n}. Revisa este estado.`);
   }
 
-  return { id: `${cuenta}_${fechaCorte}`, cuenta, titular, fechaCorte, fechaCorteTxt, archivo: archivo.name,
+  return { id: `${cuenta}_${fechaCorte}`, formato: 'vales', empresa: 'Valetodo', cuenta, titular, fechaCorte, fechaCorteTxt, archivo: archivo.name,
     importado: new Date().toISOString(), resumen, programacion, operaciones, avisos };
+}
+
+// ---------- Segunda empresa: «Relación de cobro de línea revolvente» ----------
+const MESES3 = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, oct: 10, nov: 11, dic: 12 };
+const cortaISO = (s) => {
+  const m = String(s).match(/(\d{1,2})-([A-Za-z]{3})-(\d{4})/);
+  const mes = m && MESES3[m[2].toLowerCase()];
+  return mes ? `${m[3]}-${String(mes).padStart(2, '0')}-${m[1].padStart(2, '0')}` : '';
+};
+const FC = '\\d{1,2}-[A-Za-z]{3}-\\d{4}';
+const RE_REV_FILA = new RegExp(`^(.+?) ([A-ZÁÉÍÓÚÑ]+) (\\d{6,}) (?:(${FC}) )?(\\d+)/(\\d+) (${FC}) ${M} ${M} ${M}$`);
+const RE_REV_PROG = new RegExp(`^(${FC}) ${M} ([\\d.]+)% ${M}$`);
+
+function leerRevolvente(lineas, texto, nombre) {
+  const sig = (re) => { const i = lineas.findIndex((l) => re.test(l.plano)); return i >= 0 ? lineas[i + 1] : null; };
+  const primerImporte = (l) => num((l?.plano.match(/\$([\d,.]+)/) || [])[1]);
+  const kv = (etq) => num((texto.match(new RegExp(etq + '\\s*\\|\\s*\\$\\s*([\\d,.]+)', 'i')) || [])[1]);
+  const busca = (re) => { const m = texto.match(re); return m ? m[1].trim() : ''; };
+
+  const iCab = lineas.findIndex((l) => /^\d{8,} \|/.test(l.crudo));
+  if (iCab < 0) throw new Error(`«${nombre}»: es una relación de línea revolvente pero no encontré la referencia global.`);
+  const cuenta = lineas[iCab].crudo.split(' | ')[0];
+  const titular = lineas[iCab + 1]?.crudo.split(' | ')[0] || '';
+  const inicio = busca(new RegExp(`Fecha de inicio corte \\| (${FC})`));
+  const fin = busca(new RegExp(`Fecha de fin corte \\| (${FC})`));
+  const fechaCorte = cortaISO(inicio);
+  if (!fechaCorte) throw new Error(`«${nombre}»: no pude leer la fecha de inicio del corte.`);
+
+  const programacion = [];
+  const operaciones = [];
+  let fechaSuelta = '', enDetalle = false;
+  for (const l of lineas) {
+    const t = l.plano;
+    let m;
+    if ((m = t.match(RE_REV_PROG)) && !programacion.some((p) => p.fecha === m[1]))
+      programacion.push({ fecha: m[1], total: num(m[2]), porcentaje: Number(m[3]), bonificacion: num(m[4]) });
+    if (/^DETALLE DE PAGOS/.test(t)) { enDetalle = true; continue; }
+    if (!enDetalle) continue;
+    if (new RegExp(`^${FC}$`).test(t)) { fechaSuelta = t; continue; }
+    if ((m = t.match(RE_REV_FILA))) {
+      const pago = num(m[8]), n = +m[5], de = +m[6];
+      operaciones.push({ tipo: 'Línea revolvente', no: operaciones.length + 1, cliente: m[1], categoria: m[2], vale: m[3],
+        fecha: cortaISO(m[4] || fechaSuelta), quincena: n, de, fechaLimite: cortaISO(m[7]),
+        importe: null, total: null, pagoQuincenal: pago, pagoProgramado: pago, deposito: num(m[9]), reflejado: num(m[10]),
+        saldo: Math.round(pago * (de - n + 1) * 100) / 100, saldoDespues: Math.round(pago * (de - n) * 100) / 100,
+        saldoEstimado: true, vencido: 0 });
+      fechaSuelta = '';
+    }
+  }
+  if (!operaciones.length) throw new Error(`«${nombre}»: encontré la relación pero ningún pago de clientes.`);
+
+  const avisos = [];
+  const esperadas = num(busca(/Operaciones por cobrar\s*\|\s*(\d+)/));
+  if (esperadas && esperadas !== operaciones.length) avisos.push(`El PDF dice ${esperadas} operaciones por cobrar y leí ${operaciones.length}. Revisa este estado.`);
+  const p0 = programacion[0] || {};
+  const resumen = {
+    sucursal: sig(/^Sucursal:/)?.plano || '',
+    categoria: operaciones[0].categoria,
+    totalPagar: p0.total || 0, diaPago: p0.fecha || '', bonificacion: p0.bonificacion || 0,
+    totalCobrar: kv('TOTAL A COBRAR'),
+    lineaEfectivo: primerImporte(sig(/^Monto autorizado/)),
+    saldoCorte: primerImporte(sig(/^Saldo ocupado/)),
+    dispEfectivo: primerImporte(sig(/^Saldo disponible$/)),
+    saldoVencido: kv('Capital vencido'),
+    capitalVigente: kv('Capital vigente'), interesVigente: kv('Interes por cobrar vigente'), interesVencido: kv('Interes por cobrar vencido'),
+    gastoCobranza: kv('Gasto de cobranza'), gastoTardio: kv('Gasto por pago tardío'),
+    liberan: num(busca(/se liberan \$\s*([\d,.]+)/)),
+    periodo: inicio && fin ? `${inicio} al ${fin}` : '',
+  };
+  return { id: `LR_${cuenta}_${fechaCorte}`, formato: 'revolvente', empresa: 'Línea revolvente', cuenta, titular, fechaCorte,
+    fechaCorteTxt: inicio, archivo: nombre, importado: new Date().toISOString(), resumen, programacion, operaciones, avisos };
 }

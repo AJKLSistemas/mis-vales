@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icono-180.png">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
-<link rel="stylesheet" href="estilo.css?v=2">
+<link rel="stylesheet" href="estilo.css?v=3">
 </head>
 <body>
 <div class="arriba">
@@ -30,7 +30,7 @@
   <button data-accion="respaldo">Guardar respaldo (archivo)</button>
   <label>Recuperar respaldo<input id="archivoRespaldo" type="file" accept=".json,application/json" hidden></label>
   <button data-accion="excel">Exportar vista a Excel (CSV)</button>
-  <button data-accion="borrar" class="peligro">Borrar esta quincena</button>
+  <button data-accion="borrar" class="peligro">Borrar este corte</button>
 </div>
 
 <nav class="pestanas" id="pestanas">
@@ -45,6 +45,7 @@
 <main id="contenido"></main>
 
 <div id="ficha" class="ficha" hidden></div>
+<div id="impresion"></div>
 
 <script type="module" src="app.js"></script>
 </body>

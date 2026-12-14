@@ -1,5 +1,5 @@
 // Guarda la página en el teléfono para que abra sin internet.
-const CACHE = 'mis-vales-v2';
+const CACHE = 'mis-vales-v3';
 const ARCHIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'lector.js', 'lib/pdf.min.mjs', 'lib/pdf.worker.min.mjs', 'manifest.json', 'icono.svg', 'icono-180.png', 'icono-192.png', 'icono-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n !== CACHE).map((n) => caches.delete(n)))).then(() => self.clients.claim())));
