@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mis Vales</title>
+<meta name="theme-color" content="#1f4e79">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mis Vales">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icono-180.png">
+<link rel="icon" href="icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="estilo.css?v=2">
+</head>
+<body>
+<div class="arriba">
+<header class="barra">
+  <div class="titulo">
+    <strong>Mis Vales</strong>
+    <select id="selCorte" aria-label="Quincena"></select>
+  </div>
+  <div class="acciones">
+    <label class="boton primario">Importar PDF<input id="archivo" type="file" accept="application/pdf,.pdf" multiple hidden></label>
+    <button class="boton" id="btnImprimir">Imprimir</button>
+    <button class="boton" id="btnMenu" aria-label="Más opciones">⋯</button>
+  </div>
+</header>
+<div id="menu" class="menu" hidden>
+  <button data-accion="respaldo">Guardar respaldo (archivo)</button>
+  <label>Recuperar respaldo<input id="archivoRespaldo" type="file" accept=".json,application/json" hidden></label>
+  <button data-accion="excel">Exportar vista a Excel (CSV)</button>
+  <button data-accion="borrar" class="peligro">Borrar esta quincena</button>
+</div>
+
+<nav class="pestanas" id="pestanas">
+  <button data-vista="resumen" class="activa">Resumen</button>
+  <button data-vista="clientes">Clientes</button>
+  <button data-vista="vales">Vales</button>
+  <button data-vista="historial">Historial</button>
+</nav>
+</div>
+
+<div id="avisos"></div>
+<main id="contenido"></main>
+
+<div id="ficha" class="ficha" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

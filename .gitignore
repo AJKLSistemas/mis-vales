@@ -1,0 +1,4 @@
+.claude/
+*.pdf
+*.json.bak
+.DS_Store

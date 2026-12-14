@@ -1,0 +1,63 @@
+:root{--azul:#1f4e79;--azul2:#e8f0f8;--texto:#1d2733;--gris:#6b7785;--borde:#dde3ea;--fondo:#f4f6f9;--verde:#1e7d4f;--rojo:#b3261e;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--texto);background:var(--fondo)}
+*{box-sizing:border-box}body{margin:0;padding-bottom:env(safe-area-inset-bottom)}
+.arriba{position:sticky;top:0;z-index:5}
+.barra{background:var(--azul);color:#fff;display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:calc(8px + env(safe-area-inset-top)) 12px 8px}
+.titulo{display:flex;gap:10px;align-items:center}.titulo strong{font-size:18px}
+.titulo select{background:#ffffff22;color:#fff;border:1px solid #ffffff55;border-radius:8px;padding:6px 8px;font-size:14px}
+.titulo select option{color:#000}
+.acciones{display:flex;gap:6px}
+.boton{border:1px solid var(--borde);background:#fff;color:var(--texto);border-radius:8px;padding:8px 12px;font-size:14px;cursor:pointer;white-space:nowrap}
+.barra .boton{background:#ffffff1a;color:#fff;border-color:#ffffff55}.barra .boton.primario{background:#fff;color:var(--azul);font-weight:600}
+.menu{position:fixed;right:10px;top:calc(100px + env(safe-area-inset-top));z-index:9;background:#fff;border:1px solid var(--borde);border-radius:10px;box-shadow:0 6px 24px #0002;display:flex;flex-direction:column;min-width:240px;overflow:hidden}
+.menu[hidden]{display:none}
+.menu button,.menu label{all:unset;padding:13px 16px;cursor:pointer;border-bottom:1px solid var(--borde);font-size:15px}.menu .peligro{color:var(--rojo)}
+.pestanas{display:flex;background:#fff;border-bottom:1px solid var(--borde);overflow-x:auto}
+.pestanas button{flex:1;border:0;background:none;padding:12px 10px;font-size:15px;color:var(--gris);border-bottom:3px solid transparent;cursor:pointer}
+.pestanas .activa{color:var(--azul);border-color:var(--azul);font-weight:600}
+main{padding:12px;max-width:1100px;margin:auto}
+h1{font-size:20px;margin:4px 0}h2{font-size:16px;margin:20px 0 8px;color:var(--azul)}h3{font-size:15px;margin:16px 0 6px}
+.encabezado p,.nota,.cuenta{color:var(--gris);font-size:13px;margin:4px 0 10px}
+.tarjetas{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tarjeta{background:#fff;border:1px solid var(--borde);border-radius:10px;padding:10px}.tarjeta span{display:block;font-size:12px;color:var(--gris)}.tarjeta b{font-size:17px}
+.tarjeta.destacada{background:var(--azul);color:#fff;border-color:var(--azul)}.tarjeta.destacada span{color:#dbe7f3}
+.verde,.tarjeta.verde b{color:var(--verde)}.rojo,.tarjeta.rojo b{color:var(--rojo)}
+.controles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.controles input,.controles select{font-size:16px;padding:9px 10px;border:1px solid var(--borde);border-radius:8px;background:#fff}
+.controles input{flex:1 1 100%}
+.tabla{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--borde);border-radius:10px;overflow:hidden;font-size:14px}
+.tabla th,.tabla td{padding:8px 10px;border-bottom:1px solid var(--borde);text-align:left}
+.tabla th{background:var(--azul2);font-size:12px;color:var(--azul);white-space:nowrap}.tabla th[data-campo]{cursor:pointer}.tabla th.ord{text-decoration:underline}
+.tabla .n{text-align:right;white-space:nowrap}.tabla tfoot td{font-weight:700;background:var(--azul2)}
+.tabla.clic tbody tr{cursor:pointer}.tabla.clic tbody tr:hover,.tabla tr.sel{background:#f0f6fc}
+.chip{font-size:11px;background:#fff3cd;color:#7a5a00;border-radius:10px;padding:1px 7px;font-weight:600;white-space:nowrap}.chip.gris{background:#eef0f3;color:var(--gris)}
+.barrita{height:4px;background:#eef0f3;border-radius:2px;margin-top:4px}.barrita i{display:block;height:100%;background:var(--azul);border-radius:2px}
+.vacio{text-align:center;padding:50px 20px;color:var(--gris)}
+#avisos{padding:0 12px;max-width:1100px;margin:auto}
+.aviso{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;margin-top:8px;padding:10px 12px;border-radius:8px;font-size:14px;background:#fde8e7;color:var(--rojo);border:1px solid #f5c2be}
+.aviso.ok{background:#e5f4ec;color:var(--verde);border-color:#b8e0c9}.aviso.info{background:var(--azul2);color:var(--azul);border-color:#c6d8ea}
+.aviso button{border:0;background:none;color:inherit;font-size:16px;cursor:pointer}
+.ficha{position:fixed;inset:0;z-index:10;background:#0006;display:flex;align-items:flex-end;justify-content:center}
+.ficha[hidden]{display:none}
+.hoja{background:var(--fondo);width:100%;max-width:900px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;padding:14px 12px calc(20px + env(safe-area-inset-bottom))}
+.hoja-cab{display:flex;justify-content:space-between;align-items:center;gap:10px}.hoja-cab h2{margin:0}
+/* Celular: cada renglón de tabla se ve como tarjeta */
+@media (max-width:700px){
+  .tabla thead{display:none}.tabla,.tabla tbody,.tabla tr,.tabla td,.tabla tfoot{display:block;width:100%}
+  .tabla{background:none;border:0}
+  .tabla tr{background:#fff;border:1px solid var(--borde);border-radius:10px;margin-bottom:8px;padding:6px 10px}
+  .tabla td{border:0;padding:3px 0;display:flex;justify-content:space-between;gap:10px;text-align:right}
+  .tabla td::before{content:attr(data-t);color:var(--gris);font-size:12px;text-align:left}
+  .tabla td[data-t="Cliente"],.tabla td[data-t="Fecha"]:first-child,.tabla td[data-t="Corte"]{font-size:15px}
+  .tabla tfoot tr{background:var(--azul2)}.tabla tfoot td::before{content:none}
+  .controles select,.controles .boton{flex:1 1 40%;min-width:0;padding:8px}
+  .barra{padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:6px}.barra .boton{padding:7px 10px}.titulo select{max-width:150px}
+}
+/* Impresión: solo el contenido, en tabla normal */
+@media print{
+  .barra,.pestanas,.controles,#avisos,.menu,.boton{display:none!important}
+  body{background:#fff}main{padding:0;max-width:none}
+  body.con-ficha main{display:none}.ficha{position:static;background:none;display:block}.hoja{max-height:none;overflow:visible;padding:0}
+  .tabla{font-size:11px;border:1px solid #999}.tabla th,.tabla td{padding:4px 6px;border-bottom:1px solid #ccc}
+  .tabla thead{display:table-header-group}.tabla tr{page-break-inside:avoid}
+  .tarjeta{border:1px solid #999}.tarjeta.destacada{background:#fff;color:#000}.tarjeta.destacada span{color:#555}
+}
