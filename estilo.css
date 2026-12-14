@@ -54,6 +54,21 @@ h2 small{font-weight:400;color:var(--gris);font-size:13px}
 .recibo table{width:100%;border-collapse:collapse;font-size:11px}.recibo th,.recibo td{border-bottom:1px solid #ccc;padding:3px 4px;text-align:left}.recibo .n{text-align:right}
 .r-total{display:flex;justify-content:space-between;font-size:14px;margin-top:6px;border-top:2px solid #000;padding-top:4px}
 .r-limite{margin-top:4px}.r-firma{display:flex;gap:20px;margin-top:26px}.r-firma span{flex:1;border-top:1px solid #000;text-align:center;padding-top:2px;color:#444}
+.titulo{flex:1 1 auto}.titulo select{flex:1;min-width:0}
+.boton.cargar{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15;padding:5px 12px}.boton.cargar small{font-size:10px;font-weight:400;opacity:.75}
+.chk{display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;color:var(--gris);white-space:nowrap}
+.chk input{width:22px;height:22px;accent-color:var(--verde);margin:0}
+tr.hecho td{background:#f1faf5}tr.hecho .chk{color:var(--verde);font-weight:600}
+.chip.verde-f{background:#dff3e8;color:var(--verde)}.chip.ambar{background:#fff3cd;color:#7a5a00}
+.boton.chico{padding:5px 9px;font-size:13px}.boton.ancho{width:100%;margin:10px 0 2px;font-size:15px;padding:11px}
+main .boton.primario,.hoja .boton.primario{background:var(--azul);color:#fff;border-color:var(--azul)}
+.tabla tr[hidden]{display:none!important}
+.abono{text-align:left;display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;padding:8px;background:#fffbea;border:1px solid #f0e2a8;border-radius:8px}
+.abono label{display:flex;flex-direction:column;font-size:12px;color:var(--gris);flex:1 1 140px}
+.abono input{font-size:16px;padding:8px;border:1px solid var(--borde);border-radius:8px;margin-top:3px}
+.nota-pago{font-size:12px;color:#7a5a00;margin-top:4px;text-align:left}
+.recibo .r-nota{font-size:10px;color:#444;font-style:italic;border-bottom:1px solid #ccc}
+.r-pagado{border-top:1px solid #000;color:#1e7d4f}
 /* Celular: cada renglón de tabla se ve como tarjeta */
 @media (max-width:700px){
   .tabla thead{display:none}.tabla,.tabla tbody,.tabla tr,.tabla td,.tabla tfoot{display:block;width:100%}
@@ -64,6 +79,10 @@ h2 small{font-weight:400;color:var(--gris);font-size:13px}
   .tabla td[data-t="Cliente"],.tabla td[data-t="Fecha"]:first-child,.tabla td[data-t="Corte"]{font-size:15px}
   .tabla tfoot tr{background:var(--azul2)}.tabla tfoot td::before{content:none}
   .controles select,.controles .boton{flex:1 1 40%;min-width:0;padding:8px}
+  .titulo{width:100%}.acciones{width:100%}.acciones .boton{flex:1}
+  .tabla tr.form-abono{padding:0;border:0;background:none}.tabla tr.form-abono td{display:block}.tabla tr.form-abono td::before{content:none}
+  .tabla td[data-t="Cliente"]{display:block;text-align:left;padding:4px 0}.tabla td[data-t="Cliente"]::before{content:none}
+  .tabla td.celda-pago{justify-content:flex-start}.tabla td.celda-pago::before{content:none}
   .barra{padding-top:calc(6px + env(safe-area-inset-top));padding-bottom:6px}.barra .boton{padding:7px 10px}.titulo select{max-width:150px}
 }
 /* Impresión: solo el contenido, en tabla normal */

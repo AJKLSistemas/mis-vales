@@ -17,6 +17,12 @@ Dirección: https://ajklsistemas.github.io/mis-vales/ · Repositorio: AJKLSistem
 - Recibos: Clientes → «Imprimir recibos» (los filtrados, 2 columnas) y «Imprimir recibo» en la ficha.
 - Probado en el navegador con los dos PDF: totales globales, unión de 5 clientes, separar/unir y vista de recibos.
 
+## Hecho (2026-12-14): carga por empresa y cobranza
+- Botones «Cargar Valetodo» y «Cargar Línea revolvente»: si el PDF es de la otra empresa, avisa y no lo carga.
+- Pagos (almacén `pagos`, clave `corte|tipo|vale`): check «pagado» por línea (Vales, ficha) y por cliente/recibo (Clientes, «Pagó todo el recibo» en la ficha); abono parcial con monto y observación. Filtros «Falta cobrar» / «Ya pagados». Cobrado y falta en resumen, listas, CSV y recibos (ABONADO/RESTA, observación).
+- La base pasa a versión 3; si otra ventana tiene la versión vieja abierta, se cierra sola o avisa.
+- Probado en el navegador en tamaño celular.
+
 ## Pendiente
 - Probar en el iPhone: agregar a pantalla de inicio, importar desde Archivos/WhatsApp, imprimir, respaldo.
 - Modo sin internet (service worker) sin comprobar: el navegador de pruebas no lo registra.

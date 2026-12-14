@@ -2,13 +2,15 @@ import { leerEstado } from './lector.js';
 
 // ---------- Guardado en el teléfono (IndexedDB) ----------
 const bd = new Promise((ok, mal) => {
-  const r = indexedDB.open('mis-vales', 2);
+  const r = indexedDB.open('mis-vales', 3);
   r.onupgradeneeded = () => {
     const db = r.result;
     if (!db.objectStoreNames.contains('estados')) db.createObjectStore('estados', { keyPath: 'id' });
     if (!db.objectStoreNames.contains('ajustes')) db.createObjectStore('ajustes', { keyPath: 'id' });
+    if (!db.objectStoreNames.contains('pagos')) db.createObjectStore('pagos', { keyPath: 'id' });
   };
-  r.onsuccess = () => ok(r.result);
+  r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); location.reload(); }; ok(r.result); };
+  r.onblocked = () => aviso('Hay otra ventana de Mis Vales abierta con la versión anterior. Ciérrala para continuar.');
   r.onerror = () => mal(r.error);
 });
 async function tx(almacen, modo, fn) {
@@ -25,7 +27,12 @@ const guardar = (e) => tx('estados', 'readwrite', (s) => s.put(e));
 const borrar = (id) => tx('estados', 'readwrite', (s) => s.delete(id));
 const leerUniones = async () => (await tx('ajustes', 'readonly', (s) => s.get('uniones')))?.mapa || {};
 const guardarUniones = (mapa) => tx('ajustes', 'readwrite', (s) => s.put({ id: 'uniones', mapa }));
+const todosPagos = () => tx('pagos', 'readonly', (s) => s.getAll());
+const guardarPago = (p) => tx('pagos', 'readwrite', (s) => s.put(p));
+const borrarPago = (id) => tx('pagos', 'readwrite', (s) => s.delete(id));
 navigator.storage?.persist?.();
+
+const EMPRESAS = { vales: 'Valetodo', revolvente: 'Línea revolvente' };
 
 // ---------- Utilidades ----------
 const $ = (s) => document.querySelector(s);
@@ -40,7 +47,7 @@ const conAcento = (s) => /[ÁÉÍÓÚÑáéíóúñ]/.test(s);
 const suma = (filas, k) => filas.reduce((s, f) => s + (f[k] || 0), 0);
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
-const estado = { lista: [], sel: 'global', vista: 'resumen', busca: '', tipo: '', filtro: '', orden: { campo: 'saldo', desc: true }, uniones: {} };
+const estado = { pagos: new Map(), lista: [], sel: 'global', vista: 'resumen', busca: '', tipo: '', filtro: '', orden: { campo: 'saldo', desc: true }, uniones: {} };
 
 function aviso(texto, tipo = 'error') {
   const d = document.createElement('div');
@@ -88,11 +95,27 @@ function ultimosPorEmpresa() {
   return [...m.values()];
 }
 const estadosVista = () => (estado.sel === 'global' ? ultimosPorEmpresa() : estado.lista.filter((e) => e.id === estado.sel));
-const operacionesVista = () => estadosVista().flatMap((e) => e.operaciones.map((o) => ({ ...o, empresa: e.empresa, corte: e.fechaCorte, venceEmpresa: e.resumen.venceClientes, clave: claveCliente(o.cliente) })));
+const idPago = (e, o) => `${e.id}|${o.tipo}|${o.vale}`;
+const operacionesVista = () => estadosVista().flatMap((e) => e.operaciones.map((o) => {
+  const pid = idPago(e, o), p = estado.pagos.get(pid);
+  const cobrado = p ? p.monto : 0;
+  return { ...o, empresa: e.empresa, corte: e.fechaCorte, venceEmpresa: e.resumen.venceClientes, clave: claveCliente(o.cliente),
+    pid, cobrado, nota: p?.nota || '', pagado: cobrado >= o.pagoProgramado - 0.5, falta: Math.max(0, o.pagoProgramado - cobrado) };
+}));
+const estadoPago = (cobrado, total) => (cobrado >= total - 0.5 && total > 0 ? 'pagado' : cobrado > 0 ? 'parcial' : '');
+const chipPago = (cobrado, total) => { const e = estadoPago(cobrado, total); return e === 'pagado' ? ' <span class="chip verde-f">pagado</span>' : e === 'parcial' ? ` <span class="chip ambar">abonó ${$$(cobrado)}</span>` : ''; };
+async function marcarPagado(ops, si) {
+  for (const o of ops) {
+    if (si) await guardarPago({ id: o.pid, monto: o.pagoProgramado, nota: o.nota, fecha: new Date().toISOString() });
+    else await borrarPago(o.pid);
+  }
+  await recargar();
+}
 
 async function recargar(sel) {
   estado.lista = (await todos()).map((e) => ({ formato: 'vales', empresa: 'Valetodo', ...e })).sort((a, b) => b.fechaCorte.localeCompare(a.fechaCorte));
   estado.uniones = await leerUniones();
+  estado.pagos = new Map((await todosPagos()).map((p) => [p.id, p]));
   armarClientes();
   const empresas = ultimosPorEmpresa();
   if (sel) estado.sel = sel;
@@ -105,11 +128,12 @@ async function recargar(sel) {
   pintar();
 }
 
-async function importar(archivos) {
+async function importar(archivos, formato) {
   let ultimo = null;
   for (const a of archivos) {
     try {
       const e = await leerEstado(a);
+      if (formato && e.formato !== formato) { aviso(`«${a.name}» es de ${e.empresa}, no de ${EMPRESAS[formato]}. No se cargó: usa el botón «Cargar ${e.empresa}».`); continue; }
       if (estado.lista.some((x) => x.id === e.id) && !confirm(`Ya tienes ${e.empresa} del ${fecha(e.fechaCorte)}. ¿Reemplazarlo con «${a.name}»?`)) continue;
       await guardar(e);
       ultimo = e.id;
@@ -126,13 +150,13 @@ async function importar(archivos) {
 function clientesDe(ops) {
   const m = new Map();
   for (const o of ops) {
-    const c = m.get(o.clave) || { clave: o.clave, cliente: nombreCliente(o.clave), empresas: new Set(), vales: 0, saldo: 0, estimado: false, vencido: 0, pagoProgramado: 0, saldoDespues: 0, terminan: 0 };
-    c.empresas.add(o.empresa); c.vales++; c.saldo += o.saldo; c.vencido += o.vencido; c.pagoProgramado += o.pagoProgramado; c.saldoDespues += o.saldoDespues;
+    const c = m.get(o.clave) || { clave: o.clave, cliente: nombreCliente(o.clave), empresas: new Set(), vales: 0, saldo: 0, estimado: false, vencido: 0, pagoProgramado: 0, saldoDespues: 0, terminan: 0, cobrado: 0, ops: [] };
+    c.empresas.add(o.empresa); c.vales++; c.saldo += o.saldo; c.vencido += o.vencido; c.pagoProgramado += o.pagoProgramado; c.saldoDespues += o.saldoDespues; c.cobrado += o.cobrado; c.ops.push(o);
     if (o.saldoEstimado) c.estimado = true;
     if (o.quincena === o.de) c.terminan++;
     m.set(o.clave, c);
   }
-  return [...m.values()].map((c) => ({ ...c, nEmpresas: c.empresas.size }));
+  return [...m.values()].map((c) => ({ ...c, nEmpresas: c.empresas.size, falta: Math.max(0, c.pagoProgramado - c.cobrado), pagado: c.cobrado >= c.pagoProgramado - 0.5 }));
 }
 function filtrar(filas) {
   const q = sinAcentos(estado.busca.trim());
@@ -142,6 +166,8 @@ function filtrar(filas) {
     if (estado.filtro === 'vencido' && !(f.vencido > 0)) return false;
     if (estado.filtro === 'terminan' && !(f.quincena ? f.quincena === f.de : f.terminan > 0)) return false;
     if (estado.filtro === 'varias' && !(f.nEmpresas > 1)) return false;
+    if (estado.filtro === 'pendientes' && f.pagado) return false;
+    if (estado.filtro === 'pagados' && !f.pagado) return false;
     return true;
   });
 }
@@ -160,7 +186,7 @@ function pintar() {
   document.querySelectorAll('#pestanas button').forEach((b) => b.classList.toggle('activa', b.dataset.vista === estado.vista));
   const c = $('#contenido');
   if (!estado.lista.length && estado.vista !== 'historial') {
-    c.innerHTML = '<div class="vacio"><h2>Aún no hay estados de cuenta</h2><p>Pulsa <b>Importar PDF</b> y elige el estado de cuenta o la relación de la quincena. Se queda guardado en este teléfono.</p></div>';
+    c.innerHTML = '<div class="vacio"><h2>Aún no hay estados de cuenta</h2><p>Pulsa <b>Cargar Valetodo</b> o <b>Cargar Línea revolvente</b>, según la empresa del PDF. Se queda guardado en este teléfono.</p></div>';
     return;
   }
   ({ resumen: vistaResumen, clientes: vistaClientes, vales: vistaVales, historial: vistaHistorial })[estado.vista](c);
@@ -180,6 +206,8 @@ function vistaResumen(c) {
   <div class="tarjetas">
     ${tarjeta('Tú pagas en total', $$(suma(lista.map((e) => e.resumen), 'totalPagar')), 'destacada')}
     ${tarjeta('Cobras a clientes', $$(suma(deClientes, 'pagoProgramado')))}
+    ${tarjeta('Ya cobrado', $$(suma(deClientes, 'cobrado')), 'verde')}
+    ${tarjeta('Falta cobrar', $$(suma(deClientes, 'falta')), suma(deClientes, 'falta') > 0 ? 'rojo' : '')}
     ${tarjeta('Bonificación total', $$(suma(lista.map((e) => e.resumen), 'bonificacion')), 'verde')}
     ${tarjeta('Saldo de clientes', '≈ ' + $$(suma(deClientes, 'saldo')))}
     ${tarjeta('Clientes', cli.length)}
@@ -192,13 +220,15 @@ function vistaResumen(c) {
     <div class="tarjetas">
       ${tarjeta('Tú pagas', $$(e.resumen.totalPagar), 'destacada')}${tarjeta('Día de pago', esc(e.resumen.diaPago))}
       ${tarjeta('Bonificación', $$(e.resumen.bonificacion), 'verde')}${tarjeta('Cobras a clientes', $$(suma(de, 'pagoProgramado')))}
-    </div><button class="boton enlace" data-ver="${e.id}">Ver detalle de ${esc(e.empresa)} →</button>`;
+    </div><p class="nota">Cobrado ${$$(e.operaciones.reduce((s, o) => s + (o.tipo === 'Préstamo personal' ? 0 : estado.pagos.get(idPago(e, o))?.monto || 0), 0))} de ${$$(suma(de, 'pagoProgramado'))}</p><button class="boton enlace" data-ver="${e.id}">Ver detalle de ${esc(e.empresa)} →</button>`;
   }).join('')}`;
   c.querySelectorAll('[data-ver]').forEach((b) => (b.onclick = () => recargar(b.dataset.ver)));
 }
 
 function resumenEmpresa(e) {
   const r = e.resumen;
+  const deCli = operacionesVista().filter((o) => o.tipo !== 'Préstamo personal');
+  const cobranza = `<h2>Cobranza a clientes</h2><div class="tarjetas">${tarjeta('A cobrar', $$(suma(deCli, 'pagoProgramado')))}${tarjeta('Ya cobrado', $$(suma(deCli, 'cobrado')), 'verde')}${tarjeta('Falta cobrar', $$(suma(deCli, 'falta')), suma(deCli, 'falta') > 0 ? 'rojo' : '')}${tarjeta('Clientes que ya pagaron', `${clientesDe(deCli).filter((x) => x.pagado).length} de ${clientesDe(deCli).length}`)}</div>`;
   const cli = clientesDe(operacionesVista());
   const terminan = e.operaciones.filter((o) => o.quincena === o.de).length;
   const cab = `<section class="encabezado"><h1>${esc(e.titular)}</h1>
@@ -211,6 +241,7 @@ function resumenEmpresa(e) {
     ${tarjeta('Monto autorizado', $$(r.lineaEfectivo))}${tarjeta('Capital vencido', $$(r.saldoVencido), r.saldoVencido > 0 ? 'rojo' : '')}
     ${tarjeta('Clientes / pagos', `${cli.length} / ${e.operaciones.length}`)}${tarjeta('Terminan esta quincena', terminan)}
   </div>
+  ${cobranza}
   <h2>Programación de pagos</h2>
   ${filasTabla([['Día'], ['Total a depositar', 1], ['% bonificación', 1], ['Bonificación', 1]], e.programacion.map((p) => [esc(p.fecha), `<b>${$$(p.total)}</b>`, `${p.porcentaje}%`, $$(p.bonificacion)]))}
   <h2>Resumen de pagos</h2>
@@ -224,6 +255,7 @@ function resumenEmpresa(e) {
     ${tarjeta('Saldo vencido', $$(r.saldoVencido), r.saldoVencido > 0 ? 'rojo' : '')}${tarjeta('Clientes / vales', `${cli.length} / ${e.operaciones.length}`)}
     ${tarjeta('Terminan esta quincena', terminan)}${tarjeta('Puntos', (r.puntos || 0).toLocaleString('es-MX'))}
   </div>
+  ${cobranza}
   <h2>Programación de pagos</h2>
   ${filasTabla([['Fecha'], ['Pago programado', 1], ['Préstamo personal', 1], ['Bonificación', 1], ['Total a pagar', 1]], e.programacion.map((p) => [esc(p.fecha), $$(p.pagoProgramado), $$(p.prestamo), $$(p.bonificacion), `<b>${$$(p.total)}</b>`]))}
   <h2>Líneas de crédito</h2>
@@ -242,6 +274,8 @@ function controles(campos, conTipo, extra = '') {
     <select id="filtro">
       <option value="">Todos</option>
       <option value="terminan" ${estado.filtro === 'terminan' ? 'selected' : ''}>Terminan esta quincena</option>
+      <option value="pendientes" ${estado.filtro === 'pendientes' ? 'selected' : ''}>Falta cobrar</option>
+      <option value="pagados" ${estado.filtro === 'pagados' ? 'selected' : ''}>Ya pagados</option>
       <option value="vencido" ${estado.filtro === 'vencido' ? 'selected' : ''}>Con saldo vencido</option>
       ${!conTipo && varias ? `<option value="varias" ${estado.filtro === 'varias' ? 'selected' : ''}>En varias empresas</option>` : ''}
     </select>
@@ -249,6 +283,15 @@ function controles(campos, conTipo, extra = '') {
     <button class="boton" id="sentido">${estado.orden.desc ? '↓ Mayor' : '↑ Menor'}</button>${extra}
   </div>`;
 }
+function enlazarChecks(c, filas) {
+  c.querySelectorAll('.celda-pago').forEach((td) => (td.onclick = (ev) => ev.stopPropagation()));
+  c.querySelectorAll('input.pag').forEach((ch) => {
+    const f = filas.find((x) => (x.pid || x.clave) === ch.dataset.k);
+    ch.indeterminate = !f.pagado && f.cobrado > 0;
+    ch.onchange = () => marcarPagado(f.ops || [f], ch.checked);
+  });
+}
+const celdaPago = (f) => `<td class="celda-pago" data-t="Pagado"><label class="chk"><input type="checkbox" class="pag" data-k="${esc(f.pid || f.clave)}" ${f.pagado ? 'checked' : ''}><span>${f.pagado ? 'Pagado' : f.cobrado > 0 ? `Abonó ${$$(f.cobrado)}` : 'Pagado'}</span></label></td>`;
 function enlazarControles() {
   const repinta = () => { const p = $('#busca')?.selectionStart; pintar(); const b = $('#busca'); if (b && p != null) { b.focus(); b.setSelectionRange(p, p); } };
   $('#busca').oninput = (ev) => { estado.busca = ev.target.value; repinta(); };
@@ -270,16 +313,17 @@ function vistaClientes(c) {
   if (!CAMPOS_CLIENTE.some(([k]) => k === estado.orden.campo)) estado.orden = { campo: 'saldo', desc: true };
   const filas = ordenar(filtrar(clientesDe(operacionesVista())));
   const est = filas.some((f) => f.estimado);
-  estado.exportar = { nombre: 'clientes', cab: ['Cliente', 'Empresas', 'Operaciones', 'Saldo', 'Saldo estimado', 'Vencido', 'A cobrar', 'Saldo después'], filas: filas.map((f) => [f.cliente, [...f.empresas].join(' + '), f.vales, f.saldo, f.estimado ? 'sí' : 'no', f.vencido, f.pagoProgramado, f.saldoDespues]) };
+  estado.exportar = { nombre: 'clientes', cab: ['Cliente', 'Empresas', 'Operaciones', 'Saldo', 'Saldo estimado', 'Vencido', 'A cobrar', 'Cobrado', 'Falta', 'Saldo después'], filas: filas.map((f) => [f.cliente, [...f.empresas].join(' + '), f.vales, f.saldo, f.estimado ? 'sí' : 'no', f.vencido, f.pagoProgramado, f.cobrado, f.falta, f.saldoDespues]) };
   estado.recibosVista = filas.map((f) => f.clave);
   c.innerHTML = `${controles(CAMPOS_CLIENTE, false, `<button class="boton primario" id="btnRecibos">Imprimir recibos (${filas.length})</button>`)}
-  <p class="cuenta">${plural(filas.length, 'cliente', 'clientes')} · Saldo ${est ? '≈ ' : ''}${$$(suma(filas, 'saldo'))} · A cobrar ${$$(suma(filas, 'pagoProgramado'))}</p>
-  <table class="tabla clic"><thead><tr>${th('cliente', 'Cliente')}${th('vales', 'Operaciones', 1)}${th('saldo', 'Saldo', 1)}${th('vencido', 'Vencido', 1)}${th('pagoProgramado', 'A cobrar', 1)}${th('saldoDespues', 'Saldo después', 1)}</tr></thead>
-  <tbody>${filas.map((f) => `<tr data-clave="${esc(f.clave)}"><td data-t="Cliente"><b>${esc(f.cliente)}</b>${chipsEmpresa(f.empresas)}${f.terminan ? ' <span class="chip">termina</span>' : ''}</td><td class="n" data-t="Operaciones">${f.vales}</td><td class="n" data-t="Saldo">${saldoTxt(f.saldo, f.estimado)}</td><td class="n ${f.vencido > 0 ? 'rojo' : ''}" data-t="Vencido">${$$(f.vencido)}</td><td class="n" data-t="A cobrar"><b>${$$(f.pagoProgramado)}</b></td><td class="n" data-t="Saldo después">${saldoTxt(f.saldoDespues, f.estimado)}</td></tr>`).join('')}</tbody>
-  <tfoot><tr><td>Total</td><td class="n">${suma(filas, 'vales')}</td><td class="n">${saldoTxt(suma(filas, 'saldo'), est)}</td><td class="n">${$$(suma(filas, 'vencido'))}</td><td class="n">${$$(suma(filas, 'pagoProgramado'))}</td><td class="n">${saldoTxt(suma(filas, 'saldoDespues'), est)}</td></tr></tfoot></table>
+  <p class="cuenta">${plural(filas.length, 'cliente', 'clientes')} · Saldo ${est ? '≈ ' : ''}${$$(suma(filas, 'saldo'))} · A cobrar ${$$(suma(filas, 'pagoProgramado'))} · Cobrado ${$$(suma(filas, 'cobrado'))} · Falta ${$$(suma(filas, 'falta'))}</p>
+  <table class="tabla clic"><thead><tr><th>Pagado</th>${th('cliente', 'Cliente')}${th('vales', 'Operaciones', 1)}${th('saldo', 'Saldo', 1)}${th('vencido', 'Vencido', 1)}${th('pagoProgramado', 'A cobrar', 1)}${th('saldoDespues', 'Saldo después', 1)}</tr></thead>
+  <tbody>${filas.map((f) => `<tr data-clave="${esc(f.clave)}" class="${f.pagado ? 'hecho' : ''}">${celdaPago(f)}<td data-t="Cliente"><b>${esc(f.cliente)}</b>${chipsEmpresa(f.empresas)}${f.terminan ? ' <span class="chip">termina</span>' : ''}</td><td class="n" data-t="Operaciones">${f.vales}</td><td class="n" data-t="Saldo">${saldoTxt(f.saldo, f.estimado)}</td><td class="n ${f.vencido > 0 ? 'rojo' : ''}" data-t="Vencido">${$$(f.vencido)}</td><td class="n" data-t="A cobrar"><b>${$$(f.pagoProgramado)}</b></td><td class="n" data-t="Saldo después">${saldoTxt(f.saldoDespues, f.estimado)}</td></tr>`).join('')}</tbody>
+  <tfoot><tr><td></td><td>Total</td><td class="n">${suma(filas, 'vales')}</td><td class="n">${saldoTxt(suma(filas, 'saldo'), est)}</td><td class="n">${$$(suma(filas, 'vencido'))}</td><td class="n">${$$(suma(filas, 'pagoProgramado'))}</td><td class="n">${saldoTxt(suma(filas, 'saldoDespues'), est)}</td></tr></tfoot></table>
   ${est ? '<p class="nota">≈ saldo estimado: en la línea revolvente el PDF no trae el saldo; se calcula pago × pagos que faltan.</p>' : ''}`;
   enlazarControles();
   $('#btnRecibos').onclick = () => imprimirRecibos(estado.recibosVista);
+  enlazarChecks(c, filas);
   c.querySelectorAll('tr[data-clave]').forEach((tr) => (tr.onclick = () => abrirFicha(tr.dataset.clave)));
 }
 
@@ -288,14 +332,15 @@ function vistaVales(c) {
   if (!CAMPOS_VALE.some(([k]) => k === estado.orden.campo)) estado.orden = { campo: 'saldo', desc: true };
   const filas = ordenar(filtrar(operacionesVista().map((o) => ({ ...o, cliente: nombreCliente(o.clave) }))));
   const est = filas.some((f) => f.saldoEstimado);
-  estado.exportar = { nombre: 'operaciones', cab: ['Empresa', 'Tipo', 'Fecha', 'Vale/Referencia', 'Cliente', 'Importe', 'Saldo', 'Saldo estimado', 'Vencido', 'Pago', 'De', 'A cobrar', 'Saldo después'],
-    filas: filas.map((o) => [o.empresa, o.tipo, fecha(o.fecha), o.vale, o.cliente, o.importe ?? '', o.saldo, o.saldoEstimado ? 'sí' : 'no', o.vencido, o.quincena, o.de, o.pagoProgramado, o.saldoDespues]) };
+  estado.exportar = { nombre: 'operaciones', cab: ['Empresa', 'Tipo', 'Fecha', 'Vale/Referencia', 'Cliente', 'Importe', 'Saldo', 'Saldo estimado', 'Vencido', 'Pago', 'De', 'A cobrar', 'Cobrado', 'Observación', 'Saldo después'],
+    filas: filas.map((o) => [o.empresa, o.tipo, fecha(o.fecha), o.vale, o.cliente, o.importe ?? '', o.saldo, o.saldoEstimado ? 'sí' : 'no', o.vencido, o.quincena, o.de, o.pagoProgramado, o.cobrado, o.nota, o.saldoDespues]) };
   c.innerHTML = `${controles(CAMPOS_VALE, true)}
-  <p class="cuenta">${plural(filas.length, 'operación', 'operaciones')} · Saldo ${est ? '≈ ' : ''}${$$(suma(filas, 'saldo'))} · A cobrar ${$$(suma(filas, 'pagoProgramado'))}</p>
-  <table class="tabla clic"><thead><tr>${th('fecha', 'Fecha')}${th('cliente', 'Cliente')}<th>Vale / ref.</th>${th('importe', 'Importe', 1)}${th('saldo', 'Saldo', 1)}${th('quincena', 'Pago', 1)}${th('pagoProgramado', 'A cobrar', 1)}${th('saldoDespues', 'Saldo después', 1)}</tr></thead>
-  <tbody>${filas.map((o) => `<tr data-clave="${esc(o.clave)}"><td data-t="Fecha">${fecha(o.fecha)}</td><td data-t="Cliente"><b>${esc(o.cliente)}</b>${o.tipo !== 'Efectivo' ? ` <span class="chip gris">${esc(o.tipo)}</span>` : ''}</td><td data-t="Vale / ref.">${esc(o.vale)}</td><td class="n" data-t="Importe">${$$(o.importe)}</td><td class="n" data-t="Saldo">${saldoTxt(o.saldo, o.saldoEstimado)}</td><td class="n" data-t="Pago">${o.quincena} de ${o.de}${o.quincena === o.de ? ' <span class="chip">última</span>' : ''}</td><td class="n" data-t="A cobrar"><b>${$$(o.pagoProgramado)}</b></td><td class="n" data-t="Saldo después">${saldoTxt(o.saldoDespues, o.saldoEstimado)}</td></tr>`).join('')}</tbody>
-  <tfoot><tr><td colspan="3">Total</td><td class="n">${$$(suma(filas, 'importe'))}</td><td class="n">${saldoTxt(suma(filas, 'saldo'), est)}</td><td></td><td class="n">${$$(suma(filas, 'pagoProgramado'))}</td><td class="n">${saldoTxt(suma(filas, 'saldoDespues'), est)}</td></tr></tfoot></table>`;
+  <p class="cuenta">${plural(filas.length, 'operación', 'operaciones')} · Saldo ${est ? '≈ ' : ''}${$$(suma(filas, 'saldo'))} · A cobrar ${$$(suma(filas, 'pagoProgramado'))} · Cobrado ${$$(suma(filas, 'cobrado'))}</p>
+  <table class="tabla clic"><thead><tr><th>Pagado</th>${th('fecha', 'Fecha')}${th('cliente', 'Cliente')}<th>Vale / ref.</th>${th('importe', 'Importe', 1)}${th('saldo', 'Saldo', 1)}${th('quincena', 'Pago', 1)}${th('pagoProgramado', 'A cobrar', 1)}${th('saldoDespues', 'Saldo después', 1)}</tr></thead>
+  <tbody>${filas.map((o) => `<tr data-clave="${esc(o.clave)}" class="${o.pagado ? 'hecho' : ''}">${celdaPago(o)}<td data-t="Fecha">${fecha(o.fecha)}</td><td data-t="Cliente"><b>${esc(o.cliente)}</b>${o.tipo !== 'Efectivo' ? ` <span class="chip gris">${esc(o.tipo)}</span>` : ''}</td><td data-t="Vale / ref.">${esc(o.vale)}</td><td class="n" data-t="Importe">${$$(o.importe)}</td><td class="n" data-t="Saldo">${saldoTxt(o.saldo, o.saldoEstimado)}</td><td class="n" data-t="Pago">${o.quincena} de ${o.de}${o.quincena === o.de ? ' <span class="chip">última</span>' : ''}</td><td class="n" data-t="A cobrar"><b>${$$(o.pagoProgramado)}</b></td><td class="n" data-t="Saldo después">${saldoTxt(o.saldoDespues, o.saldoEstimado)}</td></tr>`).join('')}</tbody>
+  <tfoot><tr><td colspan="4">Total</td><td class="n">${$$(suma(filas, 'importe'))}</td><td class="n">${saldoTxt(suma(filas, 'saldo'), est)}</td><td></td><td class="n">${$$(suma(filas, 'pagoProgramado'))}</td><td class="n">${saldoTxt(suma(filas, 'saldoDespues'), est)}</td></tr></tfoot></table>`;
   enlazarControles();
+  enlazarChecks(c, filas);
   c.querySelectorAll('tr[data-clave]').forEach((tr) => (tr.onclick = () => abrirFicha(tr.dataset.clave)));
 }
 
@@ -344,9 +389,17 @@ function abrirFicha(clave) {
   const f = $('#ficha');
   f.innerHTML = `<div class="hoja">
     <div class="hoja-cab"><h2>${esc(nombre)}</h2><div><button class="boton primario" id="reciboFicha">Imprimir recibo</button> <button class="boton" id="cerrarFicha">Cerrar</button></div></div>
-    <div class="tarjetas">${tarjeta('Saldo total', saldoTxt(suma(ops, 'saldo'), est))}${tarjeta('A cobrar esta quincena', $$(suma(ops, 'pagoProgramado')), 'destacada')}${tarjeta('Saldo después', saldoTxt(suma(ops, 'saldoDespues'), est))}${tarjeta('Vencido', $$(suma(ops, 'vencido')))}</div>
+    <div class="tarjetas">${tarjeta('A cobrar esta quincena', $$(suma(ops, 'pagoProgramado')), 'destacada')}${tarjeta('Ya pagó', $$(suma(ops, 'cobrado')), 'verde')}${tarjeta('Falta', $$(suma(ops, 'falta')), suma(ops, 'falta') > 0 ? 'rojo' : '')}${tarjeta('Saldo total', saldoTxt(suma(ops, 'saldo'), est))}${tarjeta('Saldo después', saldoTxt(suma(ops, 'saldoDespues'), est))}${tarjeta('Vencido', $$(suma(ops, 'vencido')))}</div>
+    <button class="boton ${ops.every((o) => o.pagado) ? '' : 'primario'} ancho" id="todoPagado">${ops.every((o) => o.pagado) ? 'Quitar «pagado» de todo el recibo' : `✓ Pagó todo el recibo (${$$(suma(ops, 'pagoProgramado'))})`}</button>
     ${[...porEmpresa].map(([emp, l]) => `<h3>${esc(emp)} · a cobrar ${$$(suma(l, 'pagoProgramado'))} · saldo ${saldoTxt(suma(l, 'saldo'), l.some((o) => o.saldoEstimado))}</h3>
-    ${filasTabla([['Fecha'], ['Vale / ref.'], ['Importe', 1], ['Saldo', 1], ['Pago', 1], ['A cobrar', 1]], l.map((o) => [fecha(o.fecha), `${esc(o.vale)}${o.tipo !== 'Efectivo' ? ` <span class="chip gris">${esc(o.tipo)}</span>` : ''}`, $$(o.importe), saldoTxt(o.saldo, o.saldoEstimado), `${o.quincena} de ${o.de}`, `<b>${$$(o.pagoProgramado)}</b>`]))}`).join('')}
+    <table class="tabla"><thead><tr><th>Pagado</th><th>Vale / ref.</th><th class="n">Saldo</th><th class="n">Pago</th><th class="n">A cobrar</th><th>Abono</th></tr></thead><tbody>
+    ${l.map((o) => `<tr class="${o.pagado ? 'hecho' : ''}">${celdaPago(o)}<td data-t="Vale / ref.">${esc(o.vale)}${o.tipo !== 'Efectivo' ? ` <span class="chip gris">${esc(o.tipo)}</span>` : ''}</td><td class="n" data-t="Saldo">${saldoTxt(o.saldo, o.saldoEstimado)}</td><td class="n" data-t="Pago">${o.quincena} de ${o.de}</td><td class="n" data-t="A cobrar"><b>${$$(o.pagoProgramado)}</b>${o.cobrado > 0 && !o.pagado ? `<br><small class="rojo">falta ${$$(o.falta)}</small>` : ''}</td>
+      <td data-t="Abono"><button class="boton chico" data-abono="${esc(o.pid)}">${o.cobrado > 0 && !o.pagado ? 'Cambiar abono' : 'Abono parcial'}</button>${o.nota ? `<div class="nota-pago">📝 ${esc(o.nota)}</div>` : ''}</td></tr>
+      <tr class="form-abono" data-form="${esc(o.pid)}" hidden><td colspan="6"><div class="abono">
+        <label>Monto que pagó<input type="number" inputmode="decimal" step="0.01" min="0" value="${o.cobrado || ''}" placeholder="${o.pagoProgramado}"></label>
+        <label>Observación<input type="text" value="${esc(o.nota)}" placeholder="Ej. paga el resto el viernes"></label>
+        <div><button class="boton primario" data-guardar="${esc(o.pid)}">Guardar</button> <button class="boton" data-cancelar="${esc(o.pid)}">Cancelar</button></div>
+      </div></td></tr>`).join('')}</tbody></table>`).join('')}
     <h3>Historial</h3>
     ${hist.length > porEmpresa.size ? '' : '<p class="nota">Cuando importes más quincenas verás aquí cómo baja su saldo.</p>'}
     ${filasTabla([['Corte'], ['Empresa'], ['Operaciones', 1], ['Saldo', 1], ['A cobrar', 1], ['Vencido', 1]], hist.map((h) => [fecha(h.corte), esc(h.empresa), h.n, saldoTxt(h.saldo, h.est), $$(h.pago), $$(h.vencido)]))}
@@ -358,6 +411,25 @@ function abrirFicha(clave) {
   document.body.classList.add('con-ficha');
   $('#cerrarFicha').onclick = cerrarFicha;
   $('#reciboFicha').onclick = () => imprimirRecibos([clave]);
+  const reabrir = async () => { const y = f.querySelector('.hoja').scrollTop; await recargar(); abrirFicha(clave); f.querySelector('.hoja').scrollTop = y; };
+  $('#todoPagado').onclick = async () => { await marcarPagado(ops, !ops.every((o) => o.pagado)); reabrir(); };
+  enlazarChecks(f, ops);
+  f.querySelectorAll('input.pag').forEach((ch) => { const o = ops.find((x) => x.pid === ch.dataset.k); ch.onchange = async () => { await marcarPagado([o], ch.checked); reabrir(); }; });
+  const formDe = (pid) => [...f.querySelectorAll('tr[data-form]')].find((t) => t.dataset.form === pid);
+  f.querySelectorAll('[data-abono]').forEach((b) => (b.onclick = () => { const fr = formDe(b.dataset.abono); fr.hidden = !fr.hidden; if (!fr.hidden) fr.querySelector('input').focus(); }));
+  f.querySelectorAll('[data-cancelar]').forEach((b) => (b.onclick = () => { formDe(b.dataset.cancelar).hidden = true; }));
+  f.querySelectorAll('[data-guardar]').forEach((b) => (b.onclick = async () => {
+    const o = ops.find((x) => x.pid === b.dataset.guardar);
+    const [iMonto, iNota] = formDe(o.pid).querySelectorAll('input');
+    const monto = Number(String(iMonto.value).replace(/[$,\s]/g, ''));
+    const nota = iNota.value.trim();
+    if (iMonto.value.trim() === '' || !(monto >= 0)) { aviso('Escribe el monto que pagó (0 si solo quieres guardar la observación).'); return; }
+    if (monto > o.pagoProgramado + 0.5 && !confirm(`El monto ${$$(monto)} es mayor que lo que tocaba pagar (${$$(o.pagoProgramado)}). ¿Guardarlo así?`)) return;
+    if (monto === 0 && !nota) await borrarPago(o.pid);
+    else await guardarPago({ id: o.pid, monto, nota, fecha: new Date().toISOString() });
+    aviso(monto >= o.pagoProgramado - 0.5 ? 'Guardado como pagado.' : `Abono guardado: ${$$(monto)}, falta ${$$(o.pagoProgramado - monto)}.`, 'ok');
+    reabrir();
+  }));
   f.querySelectorAll('[data-separar]').forEach((b) => (b.onclick = async () => {
     estado.uniones[b.dataset.separar] = b.dataset.separar;
     await guardarUniones(estado.uniones); cerrarFicha(); await recargar(); aviso('Nombre separado: ahora es otro cliente.', 'ok');
@@ -385,9 +457,10 @@ function recibosHTML(claves) {
       <div class="r-cab"><b>RECIBO DE PAGO</b><span>${hoy}</span></div>
       <div class="r-cli">${esc(nombreCliente(k))}</div>
       <div class="r-cobra">Cobra: ${esc(titular)}</div>
-      <table><thead><tr><th>Empresa</th><th>Vale / ref.</th><th>Pago</th><th class="n">Monto</th><th class="n">Saldo desp.</th></tr></thead>
-      <tbody>${l.map((o) => `<tr><td>${esc(o.empresa)}</td><td>${esc(o.vale)}</td><td>${o.quincena}/${o.de}</td><td class="n">${$$(o.pagoProgramado)}</td><td class="n">${o.saldoEstimado ? '≈' : ''}${$$(o.saldoDespues)}</td></tr>`).join('')}</tbody></table>
+      <table><thead><tr><th>Empresa</th><th>Vale / ref.</th><th>Pago</th><th class="n">Monto</th><th class="n">Pagado</th><th class="n">Saldo desp.</th></tr></thead>
+      <tbody>${l.map((o) => `<tr><td>${esc(o.empresa)}</td><td>${esc(o.vale)}</td><td>${o.quincena}/${o.de}</td><td class="n">${$$(o.pagoProgramado)}</td><td class="n">${o.pagado ? '✓' : o.cobrado > 0 ? $$(o.cobrado) : ''}</td><td class="n">${o.saldoEstimado ? '≈' : ''}${$$(o.saldoDespues)}</td></tr>${o.nota ? `<tr><td colspan="6" class="r-nota">Obs.: ${esc(o.nota)}</td></tr>` : ''}`).join('')}</tbody></table>
       <div class="r-total">TOTAL A PAGAR <b>${$$(suma(l, 'pagoProgramado'))}</b></div>
+      ${suma(l, 'cobrado') > 0 ? `<div class="r-total r-pagado">${l.every((o) => o.pagado) ? 'PAGADO' : 'ABONADO'} <b>${$$(suma(l, 'cobrado'))}</b></div>${l.every((o) => o.pagado) ? '' : `<div class="r-total">RESTA <b>${$$(suma(l, 'falta'))}</b></div>`}` : ''}
       ${limites.length ? `<div class="r-limite">Pagar a más tardar el ${fecha(limites[0])}</div>` : ''}
       <div class="r-firma"><span>Recibí</span><span>Firma</span></div>
     </div>`;
@@ -412,7 +485,7 @@ function descargar(nombre, contenido, tipo) {
 }
 async function respaldo() {
   const hoy = new Date().toISOString().slice(0, 10);
-  descargar(`mis-vales-respaldo-${hoy}.json`, JSON.stringify({ app: 'mis-vales', version: 2, estados: await todos(), uniones: estado.uniones }), 'application/json');
+  descargar(`mis-vales-respaldo-${hoy}.json`, JSON.stringify({ app: 'mis-vales', version: 2, estados: await todos(), uniones: estado.uniones, pagos: await todosPagos() }), 'application/json');
 }
 async function recuperar(archivo) {
   try {
@@ -420,6 +493,7 @@ async function recuperar(archivo) {
     if (d.app !== 'mis-vales' || !Array.isArray(d.estados)) throw new Error('el archivo no es un respaldo de Mis Vales');
     for (const e of d.estados) await guardar(e);
     if (d.uniones) await guardarUniones({ ...estado.uniones, ...d.uniones });
+    for (const p of d.pagos || []) await guardarPago(p);
     aviso(`Respaldo recuperado: ${plural(d.estados.length, 'corte', 'cortes')}.`, 'ok');
     await recargar();
   } catch (err) { aviso(`No pude recuperar «${archivo.name}»: ${err.message}`); }
@@ -433,7 +507,7 @@ function exportarCSV() {
 }
 
 // ---------- Eventos ----------
-$('#archivo').onchange = (ev) => { importar([...ev.target.files]); ev.target.value = ''; };
+document.querySelectorAll('input.archivo').forEach((i) => (i.onchange = (ev) => { importar([...ev.target.files], i.dataset.formato); ev.target.value = ''; }));
 $('#archivoRespaldo').onchange = (ev) => { $('#menu').hidden = true; if (ev.target.files[0]) recuperar(ev.target.files[0]); ev.target.value = ''; };
 $('#selCorte').onchange = (ev) => recargar(ev.target.value);
 $('#btnImprimir').onclick = () => window.print();
@@ -448,7 +522,9 @@ $('#menu').onclick = async (ev) => {
     const e = estado.lista.find((x) => x.id === estado.sel);
     if (!e) { aviso('Elige arriba el corte de una empresa para borrarlo (no «Todas las empresas»).', 'info'); return; }
     if (confirm(`¿Borrar del teléfono ${e.empresa} del ${fecha(e.fechaCorte)}? Esto no se puede deshacer (salvo que tengas respaldo).`)) {
-      await borrar(e.id); aviso('Corte borrado.', 'ok'); recargar('global');
+      await borrar(e.id);
+      for (const id of estado.pagos.keys()) if (id.startsWith(e.id + '|')) await borrarPago(id);
+      aviso('Corte borrado.', 'ok'); recargar('global');
     }
   }
 };

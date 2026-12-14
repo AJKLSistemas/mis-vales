@@ -11,7 +11,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icono-180.png">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
-<link rel="stylesheet" href="estilo.css?v=3">
+<link rel="stylesheet" href="estilo.css?v=6">
 </head>
 <body>
 <div class="arriba">
@@ -19,11 +19,12 @@
   <div class="titulo">
     <strong>Mis Vales</strong>
     <select id="selCorte" aria-label="Quincena"></select>
+    <button class="boton" id="btnMenu" aria-label="Más opciones">⋯</button>
   </div>
   <div class="acciones">
-    <label class="boton primario">Importar PDF<input id="archivo" type="file" accept="application/pdf,.pdf" multiple hidden></label>
+    <label class="boton primario cargar"><small>Cargar</small>Valetodo<input class="archivo" data-formato="vales" type="file" accept="application/pdf,.pdf" multiple hidden></label>
+    <label class="boton primario cargar"><small>Cargar</small>Línea revolvente<input class="archivo" data-formato="revolvente" type="file" accept="application/pdf,.pdf" multiple hidden></label>
     <button class="boton" id="btnImprimir">Imprimir</button>
-    <button class="boton" id="btnMenu" aria-label="Más opciones">⋯</button>
   </div>
 </header>
 <div id="menu" class="menu" hidden>
